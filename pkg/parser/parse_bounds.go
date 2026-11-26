@@ -52,20 +52,17 @@ var possibleBounds = []string{
 }
 
 // readStartBound reads the starting diagram bound (@startuml(id=...){<options>})
-func (p *Parser) readStartBound() (*ast.DiagramBound, error) {
-	atTok, consumed := p.stream.TryConsumeType(tokenizer.AT)
-	if !consumed {
-		return nil, fmt.Errorf("expected @ at diagram bounds start, got %s", atTok.Type)
+func readStartBound(l *Line) (*ast.DiagramBound, error) {
+	if _, ok := l.TryConsumeType(tokenizer.AT); !ok {
+		return nil, fmt.Errorf("expected @ at diagram bounds start, got %s", l.Peek().Type)
 	}
 
-	m := p.mark(atTok)
-
-	tok, ok := p.stream.TryConsumeType(tokenizer.IDENTIFIER)
+	tok, ok := l.TryConsumeType(tokenizer.IDENTIFIER)
 	if !ok {
-		return nil, fmt.Errorf("expected identifier at diagram bounds, got %s", tok.Type)
+		return nil, fmt.Errorf("expected identifier at diagram bounds, got %s", l.Peek().Type)
 	}
-
-	if !strings.HasPrefix(tok.Literal, "start") {
+	bndLit := tok.Literal
+	if !strings.HasPrefix(bndLit, "start") {
 		return nil, fmt.Errorf("invalid bounding marker for diagram, expected something that starts with 'start'")
 	}
 
@@ -73,25 +70,25 @@ func (p *Parser) readStartBound() (*ast.DiagramBound, error) {
 		IsStart: true,
 	}
 
-	if typ, found := strings.CutPrefix(tok.Literal, "start"); found {
-		if !slices.Contains(possibleBounds, typ) {
-			return nil, fmt.Errorf("invalid starting marker for diagram, expected one of %s, got %s", possibleBounds, typ)
-		}
-		diag.Type = typ
+	// It must find it
+	typ, _ := strings.CutPrefix(bndLit, "start")
+	if !slices.Contains(possibleBounds, typ) {
+		return nil, fmt.Errorf("invalid starting marker for diagram, expected one of %s, got %s", possibleBounds, typ)
 	}
+	diag.Type = typ
 
-	if !p.stream.AssertType(tokenizer.LPAREN) && !p.stream.AssertType(tokenizer.LBRACE) {
-		diag.TrailingName = p.stream.ReadUntilNewline()
-		diag.SetMetadata(p.span(m), nil, nil)
+	if !l.AssertType(tokenizer.LPAREN) && !l.AssertType(tokenizer.LBRACE) {
+		diag.TrailingName = l.StringifyRemaining()
+		diag.SetMetadata(l.Span, nil, nil)
 		return diag, nil
 	}
 
 	readKvp := func(blockOpener, blockTerminator tokenizer.TokenType) (ast.BoundOption, error) {
-		keyTok, ok := p.stream.TryConsumeType(tokenizer.IDENTIFIER)
+		keyTok, ok := l.TryConsumeType(tokenizer.IDENTIFIER)
 		if !ok {
 			return ast.BoundOption{}, fmt.Errorf("expected a key")
 		}
-		if _, ok := p.stream.TryConsumeType(tokenizer.EQUALS); !ok {
+		if _, ok := l.TryConsumeType(tokenizer.EQUALS); !ok {
 			return ast.BoundOption{}, fmt.Errorf("expected = after key")
 		}
 		opt := ast.BoundOption{
@@ -102,8 +99,7 @@ func (p *Parser) readStartBound() (*ast.DiagramBound, error) {
 		depth := 0
 	collectorLoop:
 		for {
-			tok := p.stream.PeekRawTokenAt(0)
-			switch tok.Type {
+			switch l.Peek().Type {
 			case blockOpener:
 				depth++
 			case blockTerminator:
@@ -119,15 +115,15 @@ func (p *Parser) readStartBound() (*ast.DiagramBound, error) {
 				// prevent infinite loops on unclosed input
 				break collectorLoop
 			}
-			toks = append(toks, p.stream.Emit())
+			toks = append(toks, l.Emit())
 		}
-		opt.Value = p.stream.SliceInputEnclosingTokens(toks...)
+		opt.Value = l.SliceInputEnclosingTokens(toks...)
 		return opt, nil
 	}
 
-	if _, consumed := p.stream.TryConsumeType(tokenizer.LPAREN); consumed {
+	if _, consumed := l.TryConsumeType(tokenizer.LPAREN); consumed {
 		seenParams := make(map[string]bool)
-		for !p.stream.AssertType(tokenizer.RPAREN) && !p.stream.AssertType(tokenizer.EOF) && !p.stream.AssertType(tokenizer.NEWLINE) {
+		for !l.AssertAnyType(tokenizer.RPAREN, tokenizer.EOF, tokenizer.NEWLINE) {
 			param, err := readKvp(tokenizer.LPAREN, tokenizer.RPAREN)
 			if err != nil {
 				return nil, err
@@ -141,42 +137,42 @@ func (p *Parser) readStartBound() (*ast.DiagramBound, error) {
 			}
 			diag.Params = append(diag.Params, param)
 
-			if _, ok := p.stream.TryConsumeType(tokenizer.COMMA); !ok {
+			if _, ok := l.TryConsumeType(tokenizer.COMMA); !ok {
 				break
 			}
 		}
-		if _, ok := p.stream.TryConsumeType(tokenizer.RPAREN); !ok {
+		if _, ok := l.TryConsumeType(tokenizer.RPAREN); !ok {
 			return nil, fmt.Errorf("expected closing parenthesis in diagram bounds")
 		}
 	}
 
-	if !p.stream.AssertType(tokenizer.LBRACE) {
-		diag.TrailingName = p.stream.ReadUntilNewline()
-		diag.SetMetadata(p.span(m), nil, nil)
+	if !l.AssertType(tokenizer.LBRACE) {
+		diag.TrailingName = l.StringifyRemaining()
+		diag.SetMetadata(l.Span, nil, nil)
 		return diag, nil
 	}
 
-	if _, consumed := p.stream.TryConsumeType(tokenizer.LBRACE); consumed {
-		tokens := p.stream.ConsumeUntilType(tokenizer.EOF, tokenizer.NEWLINE, tokenizer.COMMA, tokenizer.RBRACE)
-		if p.stream.AssertType(tokenizer.EOF) || p.stream.AssertType(tokenizer.NEWLINE) {
+	if _, consumed := l.TryConsumeType(tokenizer.LBRACE); consumed {
+		tokens := l.ConsumeUntilType(tokenizer.EOF, tokenizer.NEWLINE, tokenizer.COMMA, tokenizer.RBRACE)
+		if l.AssertAnyType(tokenizer.EOF, tokenizer.NEWLINE) {
 			return nil, fmt.Errorf("unexpected EOF or newline")
 		}
 		tools := &ast.BoundToolOptions{
-			File: p.stream.SliceInputEnclosingTokens(tokens...),
+			File: l.SliceInputEnclosingTokens(tokens...),
 		}
 
-		if p.stream.PeekTokenAt(2).Type != tokenizer.EQUALS {
-			p.stream.TryConsumeType(tokenizer.COMMA)
-			captionTokens := p.stream.ConsumeUntilType(tokenizer.EOF, tokenizer.NEWLINE, tokenizer.COMMA, tokenizer.RBRACE)
-			if p.stream.AssertType(tokenizer.EOF) || p.stream.AssertType(tokenizer.NEWLINE) {
+		if l.PeekTokenAt(2).Type != tokenizer.EQUALS {
+			l.TryConsumeType(tokenizer.COMMA)
+			captionTokens := l.ConsumeUntilType(tokenizer.EOF, tokenizer.NEWLINE, tokenizer.COMMA, tokenizer.RBRACE)
+			if l.AssertAnyType(tokenizer.EOF, tokenizer.NEWLINE) {
 				return nil, fmt.Errorf("unexpected EOF or newline")
 			}
-			tools.Caption = p.stream.SliceInputEnclosingTokens(captionTokens...)
+			tools.Caption = l.SliceInputEnclosingTokens(captionTokens...)
 		}
 
 		seenOpts := make(map[string]bool)
-		for p.stream.AssertType(tokenizer.COMMA) {
-			p.stream.TryConsumeType(tokenizer.COMMA)
+		for l.AssertType(tokenizer.COMMA) {
+			l.TryConsumeType(tokenizer.COMMA)
 			opt, err := readKvp(tokenizer.LBRACE, tokenizer.RBRACE)
 			if err != nil {
 				return nil, err
@@ -188,21 +184,21 @@ func (p *Parser) readStartBound() (*ast.DiagramBound, error) {
 			tools.Options = append(tools.Options, opt)
 		}
 
-		if _, ok := p.stream.TryConsumeType(tokenizer.RBRACE); !ok {
+		if _, ok := l.TryConsumeType(tokenizer.RBRACE); !ok {
 			return nil, fmt.Errorf("expected } at end of diagram bounds options")
 		}
 		diag.Tools = tools
 	}
 
-	if p.stream.AssertType(tokenizer.LPAREN) {
+	if l.AssertType(tokenizer.LPAREN) {
 		return nil, fmt.Errorf("possibly incorrect order of tools and id")
 	}
 
-	if !p.stream.AssertType(tokenizer.NEWLINE) {
+	if !l.AssertType(tokenizer.NEWLINE) {
 		return nil, fmt.Errorf("expected newline after diagram bounds")
 	}
 
-	diag.SetMetadata(p.span(m), nil, nil)
+	diag.SetMetadata(l.Span, nil, nil)
 	return diag, nil
 }
 

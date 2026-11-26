@@ -211,7 +211,8 @@ func TestReadDiagramBounds(t *testing.T) {
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
 			p := newParserForTest(tc.input)
-			b, err := p.readStartBound()
+			l := p.EmitNonEmptyLine()
+			b, err := readStartBound(&l)
 			if tc.expectError {
 				require.Error(t, err)
 				return

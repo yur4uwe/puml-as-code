@@ -1,14 +1,236 @@
 package parser
 
 import (
+	"slices"
+	"strings"
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/tokenizer"
+	"yur4uwe/pac/pkg/tokenizer/keyword"
 )
 
 type Line struct {
-	Span     tokenizer.SourceSpan
+	Span       tokenizer.SourceSpan
+	actualLine string
+
 	Leading  []ast.Comment
 	Trailing []ast.Comment
 
 	Tokens []tokenizer.Token
+	cursor int
+}
+
+func (p *Parser) EmitNonEmptyLine() Line {
+	l := Line{
+		Leading: p.dumpTrivia(),
+		cursor:  0,
+	}
+
+	var toks []tokenizer.Token
+	for len(toks) == 0 {
+		if p.stream.AssertType(tokenizer.EOF) {
+			return l
+		}
+		toks = p.stream.ConsumeUntilType(tokenizer.NEWLINE)
+		if len(toks) == 0 {
+			p.stream.Emit() // consume empty NEWLINE
+			l.Leading = append(l.Leading, p.dumpTrivia()...)
+		}
+	}
+
+	l.Tokens = toks
+	l.Span, _ = tokenizer.TokenSliceSpan(toks)
+	l.actualLine = p.stream.SliceInput(l.Span.Start.Offset, l.Span.End.Offset)
+	return l
+}
+
+// PeekNonEmptyLine skips any leading empty NEWLINEs and returns a Line
+// containing the tokens of the next non-empty line without consuming them.
+// Returns an empty Line when at EOF.
+func (p *Parser) PeekNonEmptyLine() Line {
+	for p.stream.AssertType(tokenizer.NEWLINE) {
+		p.stream.Emit()
+	}
+	if p.stream.AssertType(tokenizer.EOF) {
+		return Line{}
+	}
+
+	var toks []tokenizer.Token
+	for i := 0; ; i++ {
+		tok := p.stream.PeekTokenAt(i)
+		if tok.Type == tokenizer.NEWLINE || tok.Type == tokenizer.EOF {
+			break
+		}
+		toks = append(toks, tok)
+	}
+	if len(toks) == 0 {
+		return Line{}
+	}
+
+	span, _ := tokenizer.TokenSliceSpan(toks)
+	return Line{
+		Span:       span,
+		actualLine: p.stream.SliceInput(span.Start.Offset, span.End.Offset),
+		Tokens:     toks,
+		cursor:     0,
+	}
+}
+
+// consumeLine consumes all tokens of a peeked Line from the underlying stream
+// and flushes trailing comments on that line so they can be dumped as trivia.
+func (p *Parser) consumeLine(l *Line) {
+	for range len(l.Tokens) {
+		p.stream.Emit()
+	}
+	p.stream.EmitCommentToks()
+}
+
+func (l *Line) IsEmpty() bool {
+	return len(l.Tokens) == 0
+}
+
+func (l *Line) Remaining() int {
+	return max(0, len(l.Tokens)-l.cursor)
+}
+
+// PeekTokenAt returns the idx-th token from the current cursor.
+// Returns EOF if the line is empty, or NEWLINE once past the end of the line.
+func (l *Line) PeekTokenAt(idx int) tokenizer.Token {
+	if len(l.Tokens) == 0 {
+		return tokenizer.Token{Type: tokenizer.EOF}
+	}
+	target := l.cursor + idx
+	if target < 0 || target >= len(l.Tokens) {
+		return tokenizer.Token{Type: tokenizer.NEWLINE}
+	}
+	return l.Tokens[target]
+}
+
+func (l *Line) Peek() tokenizer.Token {
+	return l.PeekTokenAt(0)
+}
+
+func (l *Line) Emit() tokenizer.Token {
+	tok := l.PeekTokenAt(0)
+	if l.cursor < len(l.Tokens) {
+		l.cursor++
+	}
+	return tok
+}
+
+func (l *Line) Prev() tokenizer.Token {
+	if l.cursor <= 0 || l.cursor-1 >= len(l.Tokens) {
+		return tokenizer.Token{}
+	}
+	return l.Tokens[l.cursor-1]
+}
+
+func (l *Line) Assert(target tokenizer.Token) bool {
+	next := l.PeekTokenAt(0)
+	if next.Type != target.Type {
+		return false
+	}
+	if target.Literal != "" && next.Literal != target.Literal {
+		return false
+	}
+	return true
+}
+
+func (l *Line) AssertType(targetType tokenizer.TokenType) bool {
+	return l.PeekTokenAt(0).Type == targetType
+}
+
+func (l *Line) AssertAny(targets ...tokenizer.Token) bool {
+	return slices.ContainsFunc(targets, l.Assert)
+}
+
+func (l *Line) AssertAnyType(targetTypes ...tokenizer.TokenType) bool {
+	return slices.ContainsFunc(targetTypes, l.AssertType)
+}
+
+func (l *Line) AssertKW(kw keyword.KeywordKind) bool {
+	return keyword.Classify(l.PeekTokenAt(0).Literal) == kw
+}
+
+func (l *Line) AssertSeq(seq []tokenizer.Token) bool {
+	for i, t := range seq {
+		next := l.PeekTokenAt(i)
+		if next.Type != t.Type {
+			return false
+		}
+		if t.Literal != "" && next.Literal != t.Literal {
+			return false
+		}
+	}
+	return true
+}
+
+func (l *Line) AssertTypeSeq(seq ...tokenizer.TokenType) bool {
+	for i, t := range seq {
+		if l.PeekTokenAt(i).Type != t {
+			return false
+		}
+	}
+	return true
+}
+
+func (l *Line) TryConsume(target tokenizer.Token) (tokenizer.Token, bool) {
+	if l.Assert(target) {
+		return l.Emit(), true
+	}
+	return tokenizer.Token{}, false
+}
+
+func (l *Line) TryConsumeType(targetType tokenizer.TokenType) (tokenizer.Token, bool) {
+	if l.AssertType(targetType) {
+		return l.Emit(), true
+	}
+	return tokenizer.Token{}, false
+}
+
+func (l *Line) TryConsumeKW(kw keyword.KeywordKind) (tokenizer.Token, bool) {
+	if l.AssertKW(kw) {
+		return l.Emit(), true
+	}
+	return tokenizer.Token{}, false
+}
+
+func (l *Line) ConsumeUntilType(targetTypes ...tokenizer.TokenType) []tokenizer.Token {
+	var toks []tokenizer.Token
+	for l.Remaining() > 0 && !l.AssertAnyType(targetTypes...) {
+		toks = append(toks, l.Emit())
+	}
+	return toks
+}
+
+func (l *Line) SliceInputEnclosingTokens(toks ...tokenizer.Token) string {
+	if len(toks) == 0 {
+		return ""
+	}
+	span, ok := tokenizer.TokenSliceSpan(toks)
+	if !ok {
+		return ""
+	}
+	start := int(span.Start.Offset) - int(l.Span.Start.Offset)
+	end := int(span.End.Offset) - int(l.Span.Start.Offset)
+	if start < 0 || end > len(l.actualLine) || start > end {
+		return ""
+	}
+	return l.actualLine[start:end]
+}
+
+func (l *Line) StringifyRemaining() string {
+	if l.cursor >= len(l.Tokens) {
+		return ""
+	}
+	remainingStartAt := int(l.Tokens[l.cursor].Span.Start.Offset) - int(l.Span.Start.Offset)
+	if remainingStartAt < 0 || remainingStartAt > len(l.actualLine) {
+		return ""
+	}
+	return l.actualLine[remainingStartAt:]
+}
+
+// IsDiagramStart compares the first 2 tokens of the line against @start*.
+func (l *Line) IsDiagramStart() bool {
+	return l.AssertTypeSeq(tokenizer.AT, tokenizer.IDENTIFIER) &&
+		strings.HasPrefix(l.PeekTokenAt(1).Literal, "start")
 }

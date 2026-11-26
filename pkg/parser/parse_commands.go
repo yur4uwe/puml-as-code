@@ -10,9 +10,10 @@ import (
 	"yur4uwe/pac/pkg/tokenizer/keyword"
 )
 
-func (p *Parser) parseVisibilityCommand(tok tokenizer.Token) (*ast.VisibilityCommand, error) {
+func parseVisibilityCommand(l *Line) (*ast.VisibilityCommand, error) {
 	cmd := &ast.VisibilityCommand{}
-	switch keyword.Classify(tok.Literal) {
+	blameTok := l.Emit()
+	switch keyword.Classify(blameTok.Literal) {
 	case keyword.Hide:
 		cmd.Kind = ast.VisibilityCMDHide
 	case keyword.Show:
@@ -24,55 +25,47 @@ func (p *Parser) parseVisibilityCommand(tok tokenizer.Token) (*ast.VisibilityCom
 	default:
 		panic("visibility command: unreachable")
 	}
-	cmd.Target = p.stream.ReadUntilNewline()
-	if len(cmd.Target) == 0 {
-		nextTok := p.stream.PeekTokenAt(0)
-		return nil, NewParserError(nextTok, "empty target for visibility command")
+	if l.Remaining() == 0 {
+		return nil, NewParserError(blameTok, "empty target for visibility command")
 	}
+	cmd.Target = l.StringifyRemaining()
 	return cmd, nil
 }
 
-func (p *Parser) parseDiagDirection(tok tokenizer.Token) (*ast.DirectionCommand, error) {
+func (p *Parser) parseDiagDirection(l *Line) (*ast.DirectionCommand, error) {
 	var to string
 	cmd := &ast.DirectionCommand{}
 
-	switch tok.Literal {
+	dirTok := l.Emit()
+	switch dirTok.Literal {
 	case "left":
 		to = "right"
 		cmd.Direction = ast.LeftToRightDirection
 	case "top":
 		to = "bottom"
 		cmd.Direction = ast.TopToBottomDirection
+	default:
+		return nil, NewParserError(dirTok, "unexpected direction for diagram orientation statement")
 	}
 
 	expectedSeq := [...]tokenizer.Token{
-		{
-			Type:    tokenizer.IDENTIFIER,
-			Literal: "to",
-		},
-		{
-			Type:    tokenizer.IDENTIFIER,
-			Literal: to,
-		},
-		{
-			Type:    tokenizer.IDENTIFIER,
-			Literal: "direction",
-		},
+		ident("to"),
+		ident(to),
+		ident("direction"),
 	}
 
 	for _, token := range expectedSeq {
-		if _, ok := p.stream.TryConsume(token); ok {
+		if _, ok := l.TryConsume(token); ok {
 			continue
 		}
 
-		nextToken := p.stream.PeekTokenAt(0)
-		return nil, NewParserError(nextToken, "Unexpected diagram direction modifier")
+		return nil, NewParserError(l.Peek(), "Unexpected diagram direction modifier")
 	}
 
-	if !p.stream.AssertType(tokenizer.NEWLINE) {
-		nextToken := p.stream.PeekTokenAt(0)
-		return nil, NewParserError(nextToken, "Unexpected tokens after direction command")
+	if l.Remaining() > 0 {
+		return nil, NewParserError(l.Peek(), "Unexpected tokens after direction command")
 	}
+
 	return cmd, nil
 }
 
@@ -148,7 +141,7 @@ func (p *Parser) parseScaleTrial(startTok tokenizer.Token) (*ast.ScaleCommand, e
 
 func (p *Parser) parseScale() (*ast.ScaleCommand, error) {
 	cmd := &ast.ScaleCommand{}
-	if _, ok := p.stream.TryConsume(tokenizer.Token{Type: tokenizer.IDENTIFIER, Literal: "max"}); ok {
+	if _, ok := p.stream.TryConsume(ident("max")); ok {
 		cmd.IsMax = true
 	}
 
@@ -345,37 +338,28 @@ func (p *Parser) parseScale() (*ast.ScaleCommand, error) {
 	return cmd, nil
 }
 
-func (p *Parser) parseSetCommand() (*ast.SetCommand, error) {
-	keyTok := p.stream.Emit()
-	if keyTok.Type != tokenizer.IDENTIFIER {
-		return nil, NewParserError(keyTok, "expected identifier after set")
+func parseSetCommand(l *Line) (*ast.SetCommand, string, error) {
+	if _, ok := l.TryConsume(ident("set")); !ok {
+		return nil, "", NewParserError(l.Peek(), "expected 'set' identifier")
 	}
-	if keyTok.Literal != "separator" {
-		return nil, NewParserError(keyTok, "unsupported set property: "+keyTok.Literal)
+	keyTok, ok := l.TryConsumeType(tokenizer.IDENTIFIER)
+	if !ok {
+		return nil, "", NewParserError(l.Peek(), "expected identifier after set")
 	}
-
-	toks := p.stream.ConsumeUntilType(tokenizer.NEWLINE)
-	if len(toks) == 0 {
-		return nil, NewParserError(keyTok, "empty value for set command")
+	if l.Remaining() == 0 {
+		return nil, "", NewParserError(keyTok, "empty value for set command")
 	}
 
-	var sb strings.Builder
-	for _, t := range toks {
-		sb.WriteString(t.Literal)
-	}
-	directiveVal := sb.String()
+	dirVal := l.StringifyRemaining()
+	sepVal := ""
 	if keyTok.Literal == "separator" {
-		if directiveVal == "none" {
-			p.stream.PackageSeparator = ""
-		} else {
-			p.stream.PackageSeparator = directiveVal
-		}
+		sepVal = dirVal
 	}
 
 	return &ast.SetCommand{
 		Key:   keyTok.Literal,
-		Value: directiveVal,
-	}, nil
+		Value: dirVal,
+	}, sepVal, nil
 }
 
 func parseLayoutAlignmentToken(tok tokenizer.Token, blockKind ast.TextBlockKind) (horiz string, vert string, isAlign bool) {

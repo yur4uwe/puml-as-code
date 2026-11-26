@@ -57,11 +57,12 @@ func (p *Parser) fallbackRoute(
 	return badStmt
 }
 
-func (p *Parser) routeDiagramStatement(tok tokenizer.Token) ast.Statement {
+func (p *Parser) routeDiagramStatement(l *Line) ast.Statement {
+	tok := l.Peek()
 	mark := p.mark(tok)
 	leadingTrivia := p.dumpTrivia()
 
-	stmt, err := p.parseDiagramOnlyStatement(tok)
+	stmt, err := p.parseDiagramOnlyStatement(l)
 	if err != nil {
 		return p.fallbackRoute(tok, stmt, err, mark, leadingTrivia, false)
 	}

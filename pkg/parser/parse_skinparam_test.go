@@ -368,8 +368,9 @@ skinparam class { ' opener comment
  ArrowColor SeaGreen
 } ' after close
 `
-	p, tok := newDirectParser(input)
-	stmt := p.routeDiagramStatement(tok)
+	p := newParserForTest(input)
+	l := p.PeekNonEmptyLine()
+	stmt := p.routeDiagramStatement(&l)
 
 	block, ok := stmt.(*ast.SkinparamBlock)
 	require.True(t, ok, "expected skinparam block but got %T", stmt)
