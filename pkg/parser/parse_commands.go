@@ -32,7 +32,7 @@ func parseVisibilityCommand(l *Line) (*ast.VisibilityCommand, error) {
 	return cmd, nil
 }
 
-func (p *Parser) parseDiagDirection(l *Line) (*ast.DirectionCommand, error) {
+func parseDiagDirection(l *Line) (*ast.DirectionCommand, error) {
 	var to string
 	cmd := &ast.DirectionCommand{}
 
@@ -48,14 +48,10 @@ func (p *Parser) parseDiagDirection(l *Line) (*ast.DirectionCommand, error) {
 		return nil, NewParserError(dirTok, "unexpected direction for diagram orientation statement")
 	}
 
-	expectedSeq := [...]tokenizer.Token{
-		ident("to"),
-		ident(to),
-		ident("direction"),
-	}
+	expectedSeq := [...]string{ "to", to, "direction" }
 
 	for _, token := range expectedSeq {
-		if _, ok := l.TryConsume(token); ok {
+		if _, ok := l.TryConsumeIdent(token); ok {
 			continue
 		}
 
@@ -339,7 +335,7 @@ func (p *Parser) parseScale() (*ast.ScaleCommand, error) {
 }
 
 func parseSetCommand(l *Line) (*ast.SetCommand, string, error) {
-	if _, ok := l.TryConsume(ident("set")); !ok {
+	if _, ok := l.TryConsumeIdent("set"); !ok {
 		return nil, "", NewParserError(l.Peek(), "expected 'set' identifier")
 	}
 	keyTok, ok := l.TryConsumeType(tokenizer.IDENTIFIER)

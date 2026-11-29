@@ -241,7 +241,7 @@ func (p *Parser) parseDiagramOnlyStatement(l *Line) (ast.Statement, error) {
 	case keyword.Direction:
 		if l.PeekTokenAt(1).Literal == "to" {
 			p.consumeLine(l)
-			return p.parseDiagDirection(l)
+			return parseDiagDirection(l)
 		}
 	case keyword.Set:
 		p.consumeLine(l)
@@ -255,14 +255,17 @@ func (p *Parser) parseDiagramOnlyStatement(l *Line) (ast.Statement, error) {
 		return cmd, err
 	}
 
+	if !p.IsBoundless && l.IsDiagramEnd() {
+		p.consumeLine(l)
+		return readEndBounds(l)
+	}
+
 	// Unmigrated stream-based procedures: emit only the first token.
+	if l.AssertSeq([]tokenizer.Token{unamb(tokenizer.LANGLE), ident("style"), unamb(tokenizer.RANGLE)}) {
+		return p.parseStyleBlock(l)
+	}
+
 	tok := p.stream.Emit()
-	if !p.IsBoundless && p.isDiagramEndMarker(tok) {
-		return p.readEndBounds(tok)
-	}
-	if tok.Type == tokenizer.LANGLE && p.stream.AssertSeq([]tokenizer.Token{ident("style"), unamb(tokenizer.RANGLE)}) {
-		return p.parseStyleBlock()
-	}
 	if tok.Type == tokenizer.EXCLAMATION {
 		return p.parseDirective(tok)
 	}

@@ -31,19 +31,6 @@ func (p *Parser) isEndMarker() bool {
 	return strings.HasPrefix(tok.Literal, "end")
 }
 
-// isDiagramEndMarker checks if the next token is a diagram end marker.
-func (p *Parser) isDiagramEndMarker(tok tokenizer.Token) bool {
-	if tok.Type != tokenizer.AT {
-		return false
-	}
-	tok = p.stream.PeekTokenAt(0)
-	return strings.HasPrefix(tok.Literal, "end")
-}
-
-func (p *Parser) isDiagramBound() bool {
-	return p.isStartMarker() || p.isEndMarker()
-}
-
 var possibleBounds = []string{
 	"uml",
 	"gantt",
@@ -202,27 +189,26 @@ func readStartBound(l *Line) (*ast.DiagramBound, error) {
 	return diag, nil
 }
 
-func (p *Parser) readEndBounds(atTok tokenizer.Token) (*ast.DiagramBound, error) {
-	if atTok.Type != tokenizer.AT {
-		return nil, fmt.Errorf("expected @ at diagram bounds start, got %s", atTok.Type)
+func readEndBounds(l *Line) (*ast.DiagramBound, error) {
+	if _, ok := l.TryConsumeType(tokenizer.AT); !ok {
+		return nil, fmt.Errorf("expected @ at diagram bounds start, got %s", l.Peek().Type)
 	}
 
 	bnd := &ast.DiagramBound{
 		IsStart: false,
-		BaseNode: ast.BaseNode{
-			LeadingTrivia: p.dumpTrivia(),
-		},
 	}
 
-	tok, ok := p.stream.TryConsumeType(tokenizer.IDENTIFIER)
+	identTok, ok := l.TryConsumeType(tokenizer.IDENTIFIER)
 	if !ok {
+		tok := l.Peek()
 		return nil, NewParserErrorf(tok, "expected identifier at diagram bounds, got %s", tok.Type)
 	}
 
-	bnd.Type, ok = strings.CutPrefix(tok.Literal, "end")
-	if !ok {
-		return nil, NewParserErrorf(tok, "invalid ending marker for diagram, expected something that starts with 'end', got %s", tok.Literal)
+	t, ok := strings.CutPrefix(identTok.Literal, "end")
+	if !ok || t == "" {
+		return nil, NewParserErrorf(identTok, "invalid ending marker for diagram, expected something that starts with 'end...', got %s", identTok.Literal)
 	}
 
+	bnd.Type = t
 	return bnd, nil
 }

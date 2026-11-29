@@ -173,8 +173,8 @@ func (l *Line) AssertTypeSeq(seq ...tokenizer.TokenType) bool {
 	return true
 }
 
-func (l *Line) TryConsume(target tokenizer.Token) (tokenizer.Token, bool) {
-	if l.Assert(target) {
+func (l *Line) TryConsumeIdent(target string) (tokenizer.Token, bool) {
+	if l.Peek().Literal == target {
 		return l.Emit(), true
 	}
 	return tokenizer.Token{}, false
@@ -233,4 +233,9 @@ func (l *Line) StringifyRemaining() string {
 func (l *Line) IsDiagramStart() bool {
 	return l.AssertTypeSeq(tokenizer.AT, tokenizer.IDENTIFIER) &&
 		strings.HasPrefix(l.PeekTokenAt(1).Literal, "start")
+}
+
+func (l *Line) IsDiagramEnd() bool {
+	return l.AssertTypeSeq(tokenizer.AT, tokenizer.IDENTIFIER) &&
+		strings.HasPrefix(l.PeekTokenAt(1).Literal, "end")
 }

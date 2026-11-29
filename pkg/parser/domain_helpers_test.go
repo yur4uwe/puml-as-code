@@ -244,8 +244,8 @@ func TestReadDiagramBounds(t *testing.T) {
 			}
 
 			p.stream.TryConsumeType(tokenizer.NEWLINE)
-			atTok := p.stream.Emit()
-			b, err = p.readEndBounds(atTok)
+			l = p.EmitNonEmptyLine()
+			b, err = readEndBounds(&l)
 			require.NoError(t, err)
 			require.False(t, b.IsStart)
 			require.Equal(t, tc.expectedType, b.Type)
