@@ -381,7 +381,7 @@ func (p *Parser) parseLayoutStatement(kwTok tokenizer.Token, prefixAlignment *to
 	}
 
 	// Process prefix alignment if provided (e.g. "left header", "center footer")
-	if prefixAlignment != nil && blockKind != ast.BlockTitle {
+	if prefixAlignment != nil && blockKind != ast.BlockTitle && blockKind != ast.BlockCaption {
 		h, v, isAlign := parseLayoutAlignmentToken(*prefixAlignment, blockKind)
 		if !isAlign {
 			if len(v) > 0 {
@@ -391,8 +391,8 @@ func (p *Parser) parseLayoutStatement(kwTok tokenizer.Token, prefixAlignment *to
 		}
 		block.HorizontalAlignment = h
 		block.VerticalAlignment = v
-	} else if prefixAlignment != nil && blockKind == ast.BlockTitle {
-		return nil, NewParserError(*prefixAlignment, "Title alignment not supported")
+	} else if prefixAlignment != nil && (blockKind == ast.BlockTitle || blockKind == ast.BlockCaption) {
+		return nil, NewParserError(*prefixAlignment, "title and caption alignment are not supported")
 	}
 
 	// Consume any trailing alignment modifiers on the opener line (e.g. "legend top left", "header center")
@@ -402,8 +402,8 @@ func (p *Parser) parseLayoutStatement(kwTok tokenizer.Token, prefixAlignment *to
 		if !isAlign {
 			break
 		}
-		if blockKind == ast.BlockTitle {
-			break // For title, any tokens on the same line are title text
+		if blockKind == ast.BlockTitle || blockKind == ast.BlockCaption {
+			break // For them, any tokens on the same line are text
 		}
 		if h != "" {
 			if block.HorizontalAlignment != "" {

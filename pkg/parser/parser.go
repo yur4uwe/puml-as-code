@@ -187,8 +187,9 @@ func (p *Parser) parseContainerStatement(tok tokenizer.Token) (ast.Statement, er
 			return p.parseLayoutStatement(actualKwTok, &tok)
 		}
 		return nil, NewParserError(tok, "Unexpected direction keyword in container")
-	case keyword.Caption, keyword.Sprite:
-		return p.parseUnhandled(tok)
+	case keyword.Caption:
+		return p.parseLayoutStatement(tok, nil)
+	// case keyword.Sprite: its handling is actually hard
 	case keyword.Class,
 		keyword.Interface,
 		keyword.Struct,
@@ -261,11 +262,10 @@ func (p *Parser) parseDiagramOnlyStatement(l *Line) (ast.Statement, error) {
 	}
 
 	// Unmigrated stream-based procedures: emit only the first token.
-	if l.AssertSeq([]tokenizer.Token{unamb(tokenizer.LANGLE), ident("style"), unamb(tokenizer.RANGLE)}) {
-		return p.parseStyleBlock(l)
-	}
-
 	tok := p.stream.Emit()
+	if tok.Type == tokenizer.LANGLE && p.stream.AssertSeq([]tokenizer.Token{ident("style"), unamb(tokenizer.RANGLE)}) {
+		return p.parseStyleBlock()
+	}
 	if tok.Type == tokenizer.EXCLAMATION {
 		return p.parseDirective(tok)
 	}

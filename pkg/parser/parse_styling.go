@@ -16,11 +16,14 @@ func (p *Parser) isStyleTagEnd() bool {
 	})
 }
 
-func (p *Parser) parseStyleBlock(l *Line) (*ast.StyleBlock, error) {
-	// TODO: make an interface or pass a struct that emits new line structs instead of a whole parser
-	langle := l.Emit() // get the '<'
-	          l.Emit() // consume 'style'
-	rangle := l.Emit() // consume '>'
+func parseStyleBlockL(l *Line) (*ast.StyleBlock, error) {
+	return nil, nil
+}
+
+func (p *Parser) parseStyleBlock() (*ast.StyleBlock, error) {
+	langle := p.stream.LastSemanticToken() // get the '<'
+	p.stream.Emit()                        // consume 'style'
+	rangle := p.stream.Emit()              // consume '>'
 	blockMarkerSpan := tokenizer.SpanEnclosing(langle, rangle)
 
 	styleBlock := &ast.StyleBlock{
@@ -32,12 +35,12 @@ func (p *Parser) parseStyleBlock(l *Line) (*ast.StyleBlock, error) {
 	for !p.isStyleTagEnd() {
 		tok := p.stream.Emit()
 		if p.isEndMarker() || tok.Type == tokenizer.EOF {
-			falseTok := tokenizer.Token{
+			falseToken := tokenizer.Token{
 				Type: tokenizer.IDENTIFIER,
 				Literal: "<style>",
 				Span: blockMarkerSpan,
 			}
-			return nil, WrapParserError(falseTok, unclBlkErr)
+			return nil, WrapParserError(falseToken, unclBlkErr)
 		} else if tok.Type == tokenizer.NEWLINE || tok.Type == tokenizer.SEMICOLON {
 			continue
 		}

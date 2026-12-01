@@ -9,6 +9,7 @@ const (
 	BlockHeader
 	BlockFooter
 	BlockTitle
+	BlockCaption
 )
 
 // TextBlock implements [Statement].

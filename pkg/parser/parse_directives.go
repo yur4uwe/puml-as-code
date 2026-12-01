@@ -7,20 +7,21 @@ import (
 	"yur4uwe/pac/pkg/tokenizer"
 )
 
-func (p *Parser) parseDirective(tok1 tokenizer.Token) (ast.Statement, error) {
+func (p *Parser) parseDirective(tokExcl tokenizer.Token) (ast.Statement, error) {
 	directiveNameTok, ok := p.stream.TryConsumeType(tokenizer.IDENTIFIER)
 	if !ok {
 		return nil, NewParserError(p.stream.PeekTokenAt(0), "Expected directive name")
 	}
 
-	if directiveNameTok.Span.Start.Offset != tok1.Span.Start.Offset+1 {
+	if directiveNameTok.Span.Start.Offset != tokExcl.Span.Start.Offset+1 {
 		return nil, NewParserError(directiveNameTok, "Expected directive name right after !")
 	}
 
 	if strings.HasPrefix(directiveNameTok.Literal, "include") {
 		return p.parseIncludeDirective(directiveNameTok)
 	}
-	return p.parseUnhandledDirective(tok1, directiveNameTok)
+
+	return nil, NewParserError(directiveNameTok, "directives other than '!include' are unsupported at the moment")
 }
 
 func (p *Parser) parseIncludeDirective(tok tokenizer.Token) (*ast.IncludeDirective, error) {

@@ -181,8 +181,8 @@ func readStartBound(l *Line) (*ast.DiagramBound, error) {
 		return nil, fmt.Errorf("possibly incorrect order of tools and id")
 	}
 
-	if !l.AssertType(tokenizer.NEWLINE) {
-		return nil, fmt.Errorf("expected newline after diagram bounds")
+	if !l.AssertType(tokenizer.EOL) {
+		return nil, fmt.Errorf("expected newline after diagram bounds, got: %s", l.Peek().Type)
 	}
 
 	diag.SetMetadata(l.Span, nil, nil)

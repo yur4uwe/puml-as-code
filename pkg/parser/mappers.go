@@ -98,6 +98,8 @@ func mapKwTokToTextBlockKind(kw keyword.KeywordKind) ast.TextBlockKind {
 		return ast.BlockLegend
 	case keyword.Title:
 		return ast.BlockTitle
+	case keyword.Caption:
+		return ast.BlockCaption
 	default:
 		return ast.BlockUnknown
 	}

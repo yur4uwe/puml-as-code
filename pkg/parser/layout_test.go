@@ -215,16 +215,26 @@ func TestParseLayoutDirectives(t *testing.T) {
 		}
 	})
 
-	t.Run("caption single line", func(t *testing.T) {
-		input := "caption Figure 1: Architecture Overview\n"
-		p := newParser(input)
-		tok := p.stream.Emit()
-		stmt, err := p.parseUnhandled(tok)
-		require.NoError(t, err)
+	t.Run("caption single line and block", func(t *testing.T) {
+		t.Run("single line caption", func(t *testing.T) {
+			input := "caption My Great Diagram\n"
+			p := newParser(input)
+			tb, err := parseLayout(p)
+			require.NoError(t, err)
+			require.NotNil(t, tb)
+			require.Equal(t, ast.BlockCaption, tb.Kind)
+			require.Equal(t, "My Great Diagram", tb.Text)
+		})
 
-		uh, ok := stmt.(*ast.UnhandledStatement)
-		require.True(t, ok)
-		require.Equal(t, "caption Figure 1: Architecture Overview", uh.Raw)
+		t.Run("block caption", func(t *testing.T) {
+			input := "caption\n  Line 1\n  Line 2\nend caption\n"
+			p := newParser(input)
+			tb, err := parseLayout(p)
+			require.NoError(t, err)
+			require.NotNil(t, tb)
+			require.Equal(t, ast.BlockCaption, tb.Kind)
+			require.Equal(t, "  Line 1\n  Line 2", tb.Text)
+		})
 	})
 
 	t.Run("title single line and block", func(t *testing.T) {
@@ -237,17 +247,6 @@ func TestParseLayoutDirectives(t *testing.T) {
 			require.Equal(t, "My Great Diagram", p.ast.Title)
 			require.Equal(t, ast.BlockTitle, tb.Kind)
 			require.Equal(t, "My Great Diagram", tb.Text)
-		})
-
-		t.Run("title rejects alignment", func(t *testing.T) {
-			input := "center title Centered Title\n"
-			p := newParser(input)
-			prefixTok := p.stream.Emit()
-			kwTok := p.stream.Emit()
-			tb, err := p.parseLayoutStatement(kwTok, &prefixTok)
-			require.Nil(t, tb)
-			require.Error(t, err)
-			require.Contains(t, err.Error(), "Title alignment not supported")
 		})
 
 		t.Run("block title", func(t *testing.T) {
@@ -311,16 +310,22 @@ func TestParseLayoutDirectives_Errors(t *testing.T) {
 			name:         "title rejects prefix alignment",
 			input:        "center title My Title\n",
 			expectedKind: ast.BlockTitle,
-			errContains:  "Title alignment not supported",
+			errContains:  "alignment are not supported",
 		},
 		{
-			name:         "vertical alignment not supported for header",
+			name:         "caption rejects prefix alignment",
+			input:        "center caption My Caption\n",
+			expectedKind: ast.BlockCaption,
+			errContains:  "alignment are not supported",
+		},
+		{
+			name:         "vertical alignment are not supported for header",
 			input:        "top header My Header\n",
 			expectedKind: ast.BlockHeader,
 			errContains:  "Vertical alignment only supported for legend",
 		},
 		{
-			name:         "vertical alignment not supported for footer",
+			name:         "vertical alignment are not supported for footer",
 			input:        "bottom footer My Footer\n",
 			expectedKind: ast.BlockFooter,
 			errContains:  "Vertical alignment only supported for legend",
@@ -372,6 +377,12 @@ func TestParseLayoutDirectives_Errors(t *testing.T) {
 			input:        "title\n  line 1\n",
 			expectedKind: ast.BlockTitle,
 			errContains:  "unclosed title: expected end title",
+		},
+		{
+			name:         "unclosed multi-line caption block",
+			input:        "caption\n  line 1\n",
+			expectedKind: ast.BlockCaption,
+			errContains:  "unclosed caption: expected end caption",
 		},
 	}
 

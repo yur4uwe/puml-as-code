@@ -8,6 +8,10 @@ import (
 	"yur4uwe/pac/pkg/tokenizer/keyword"
 )
 
+type LineFeed interface {
+	EmitNonEmptyLine() Line
+}
+
 type Line struct {
 	Span       tokenizer.SourceSpan
 	actualLine string
@@ -100,7 +104,7 @@ func (l *Line) PeekTokenAt(idx int) tokenizer.Token {
 	}
 	target := l.cursor + idx
 	if target < 0 || target >= len(l.Tokens) {
-		return tokenizer.Token{Type: tokenizer.NEWLINE}
+		return tokenizer.Token{Type: tokenizer.EOL}
 	}
 	return l.Tokens[target]
 }
