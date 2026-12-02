@@ -129,9 +129,165 @@
           "Offset": 113
         },
         "End": {
-          "Line": 12,
+          "Line": 15,
           "Col": 1,
-          "Offset": 150
+          "Offset": 158
+        }
+      },
+      "Name": {
+        "Literal": "badge",
+        "Span": {
+          "Start": {
+            "Line": 10,
+            "Col": 7,
+            "Offset": 120
+          },
+          "End": {
+            "Line": 10,
+            "Col": 13,
+            "Offset": 126
+          }
+        }
+      },
+      "Body": {
+        "Span": {
+          "Start": {
+            "Line": 10,
+            "Col": 14,
+            "Offset": 127
+          },
+          "End": {
+            "Line": 15,
+            "Col": 1,
+            "Offset": 158
+          }
+        },
+        "Rows": [
+          "F00F",
+          "0FF0",
+          "0FF0",
+          "F00F"
+        ]
+      }
+    },
+    {
+      "NodeSpan": {
+        "Start": {
+          "Line": 17,
+          "Col": 0,
+          "Offset": 160
+        },
+        "End": {
+          "Line": 17,
+          "Col": 107,
+          "Offset": 267
+        }
+      },
+      "Name": {
+        "Literal": "printer",
+        "Span": {
+          "Start": {
+            "Line": 17,
+            "Col": 7,
+            "Offset": 167
+          },
+          "End": {
+            "Line": 17,
+            "Col": 15,
+            "Offset": 175
+          }
+        }
+      },
+      "Body": {
+        "HeaderSpan": {
+          "Start": {
+            "Line": 17,
+            "Col": 16,
+            "Offset": 176
+          },
+          "End": {
+            "Line": 17,
+            "Col": 26,
+            "Offset": 186
+          }
+        },
+        "Width": 15,
+        "Height": 15,
+        "GrayLevel": 8,
+        "Data": {
+          "Literal": "NOtH3W0W208HxFz_kMAhj7lHWpa1XC716sz0Pq4MVPEWfBHIuxP3L6kbTcizR8tAhzaqFvXwvFfPEqm0",
+          "Span": {
+            "Start": {
+              "Line": 17,
+              "Col": 25,
+              "Offset": 185
+            },
+            "End": {
+              "Line": 17,
+              "Col": 107,
+              "Offset": 267
+            }
+          }
+        }
+      }
+    },
+    {
+      "NodeSpan": {
+        "Start": {
+          "Line": 19,
+          "Col": 0,
+          "Offset": 269
+        },
+        "End": {
+          "Line": 21,
+          "Col": 6,
+          "Offset": 346
+        }
+      },
+      "Name": {
+        "Literal": "arrow",
+        "Span": {
+          "Start": {
+            "Line": 19,
+            "Col": 7,
+            "Offset": 276
+          },
+          "End": {
+            "Line": 19,
+            "Col": 12,
+            "Offset": 281
+          }
+        }
+      },
+      "Body": {
+        "Markup": {
+          "Literal": "\u003csvg viewBox=\"0 0 8 8\"\u003e\n\u003cpath d=\"M1 4h6l-2-2m2 2L5 6\"/\u003e\n\u003c/svg\u003e",
+          "Span": {
+            "Start": {
+              "Line": 19,
+              "Col": 13,
+              "Offset": 282
+            },
+            "End": {
+              "Line": 21,
+              "Col": 6,
+              "Offset": 346
+            }
+          }
+        }
+      }
+    },
+    {
+      "NodeSpan": {
+        "Start": {
+          "Line": 23,
+          "Col": 0,
+          "Offset": 348
+        },
+        "End": {
+          "Line": 25,
+          "Col": 1,
+          "Offset": 385
         }
       },
       "Identifier": {
@@ -139,14 +295,14 @@
           "Literal": "Component",
           "Span": {
             "Start": {
-              "Line": 10,
+              "Line": 23,
               "Col": 6,
-              "Offset": 119
+              "Offset": 354
             },
             "End": {
-              "Line": 10,
+              "Line": 23,
               "Col": 15,
-              "Offset": 128
+              "Offset": 363
             }
           }
         }
@@ -168,22 +324,22 @@
       },
       "Kind": "class",
       "LBrace": {
-        "Line": 10,
+        "Line": 23,
         "Col": 16,
-        "Offset": 129
+        "Offset": 364
       },
       "Members": [
         {
           "NodeSpan": {
             "Start": {
-              "Line": 11,
+              "Line": 24,
               "Col": 2,
-              "Offset": 133
+              "Offset": 368
             },
             "End": {
-              "Line": 11,
+              "Line": 24,
               "Col": 17,
-              "Offset": 148
+              "Offset": 383
             }
           },
           "Visibility": "public",
@@ -201,9 +357,9 @@
         }
       ],
       "RBrace": {
-        "Line": 12,
+        "Line": 25,
         "Col": 0,
-        "Offset": 149
+        "Offset": 384
       }
     },
     {
@@ -211,14 +367,14 @@
       "Type": "uml",
       "NodeSpan": {
         "Start": {
-          "Line": 13,
+          "Line": 26,
           "Col": 0,
-          "Offset": 151
+          "Offset": 386
         },
         "End": {
-          "Line": 13,
+          "Line": 26,
           "Col": 7,
-          "Offset": 158
+          "Offset": 393
         }
       }
     }

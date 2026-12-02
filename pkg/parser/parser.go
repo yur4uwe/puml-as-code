@@ -189,7 +189,6 @@ func (p *Parser) parseContainerStatement(tok tokenizer.Token) (ast.Statement, er
 		return nil, NewParserError(tok, "Unexpected direction keyword in container")
 	case keyword.Caption:
 		return p.parseLayoutStatement(tok, nil)
-	// case keyword.Sprite: its handling is actually hard
 	case keyword.Class,
 		keyword.Interface,
 		keyword.Struct,
@@ -254,6 +253,9 @@ func (p *Parser) parseDiagramOnlyStatement(l *Line) (ast.Statement, error) {
 			p.stream.PackageSeparator = sep
 		}
 		return cmd, err
+	case keyword.Sprite:
+		p.consumeLine(l)
+		return parseSprite(*l, p)
 	}
 
 	if !p.IsBoundless && l.IsDiagramEnd() {

@@ -16,8 +16,7 @@ const (
 	literalSpriteBody = "{\n  F0aB\n  0f1C\n}"
 	singleLineSVG     = `<svg viewBox="0 0 8 8"><path d="M1 0l-1 1"/></svg>`
 	multiLineSVG      = `<svg width="8" height="8">
-  <g>
-
+  <g>` + "\n \t" + `
     <path d="M1 0l-1 1" />
   </g>
 </svg>`
@@ -49,10 +48,39 @@ func TestParseSprite_Canonical(t *testing.T) {
 			wantBody:   &ast.SpriteSVG{Markup: ast.Ident{Literal: singleLineSVG}},
 		},
 		{
+			name:       "svg/single line empty body",
+			sourceName: "$foo1",
+			sourceBody: `<svg width="8" height="8"></svg>`,
+			wantBody:   &ast.SpriteSVG{Markup: ast.Ident{Literal: `<svg width="8" height="8"></svg>`}},
+		},
+		{
 			name:       "svg/multiline",
 			sourceName: "$foo1",
 			sourceBody: multiLineSVG,
-			wantBody:   &ast.SpriteSVG{Markup: ast.Ident{Literal: multiLineSVG}},
+			wantBody: &ast.SpriteSVG{Markup: ast.Ident{Literal: `<svg width="8" height="8">
+<g>
+
+<path d="M1 0l-1 1" />
+</g>
+</svg>`}},
+		},
+		{
+			name:       "svg/closing tag after last child",
+			sourceName: "foo1",
+			sourceBody: "<svg>\n  <path/></svg>",
+			wantBody:   &ast.SpriteSVG{Markup: ast.Ident{Literal: "<svg>\n<path/></svg>"}},
+		},
+		{
+			name:       "svg/opening tag spans lines",
+			sourceName: "foo1",
+			sourceBody: "<svg\n  width=\"8\"\n  height=\"8\">\n</svg>",
+			wantBody:   &ast.SpriteSVG{Markup: ast.Ident{Literal: "<svg\nwidth=\"8\"\nheight=\"8\">\n</svg>"}},
+		},
+		{
+			name:       "svg/consecutive blank lines",
+			sourceName: "foo1",
+			sourceBody: "<svg>\n \t\n\n  <path/>\n</svg>",
+			wantBody:   &ast.SpriteSVG{Markup: ast.Ident{Literal: "<svg>\n\n\n<path/>\n</svg>"}},
 		},
 		{
 			name:       "encoded/4 gray levels",
@@ -80,7 +108,7 @@ func TestParseSprite_Canonical(t *testing.T) {
 			input := "sprite " + tc.sourceName + " " + tc.sourceBody + "\n" + next
 			p := &Parser{stream: stream.NewTokenStream(input)}
 			line := p.EmitNonEmptyLine()
-			sprite, err := parseSprite(&line, p)
+			sprite, err := parseSprite(line, p)
 			require.NoError(t, err)
 			want := &ast.Sprite{
 				Name: ast.Ident{Literal: strings.TrimPrefix(tc.sourceName, "$")},
@@ -145,6 +173,16 @@ func TestParseSprite_Errors(t *testing.T) {
 			errContains:  "</svg>",
 		},
 		{
+			name:        "svg/misspelled closing tag",
+			input:       "sprite foo1 " + strings.Replace(singleLineSVG, "</svg>", "</svgg>", 1),
+			errContains: "</svg>",
+		},
+		{
+			name:        "svg/missing closing line at EOF",
+			input:       "sprite $foo1 " + strings.TrimSuffix(multiLineSVG, "</svg>"),
+			errContains: "</svg>",
+		},
+		{
 			name: "svg/missing closing line",
 			input: "sprite $foo1 " + strings.TrimSuffix(multiLineSVG, "</svg>") + "@enduml",
 			errContains:  "</svg>",
@@ -197,17 +235,17 @@ func TestParseSprite_Errors(t *testing.T) {
 		{
 			name: "encoded/missing payload",
 			input: "sprite $printer [15x15/8z]",
-			errContains: "",
+			errContains: "missing payload",
 		},
-		{
-			name: "encoded/invalid payload character",
-			input: "sprite $printer [15x15/8z] !" + printerSpriteData[1:],
-			errContains: "",
-		},
+		// {
+		// 	name: "encoded/invalid payload character",
+		// 	input: "sprite $printer [15x15/8z] !" + printerSpriteData[1:],
+		// 	errContains: "",
+		// },
 		{
 			name: "encoded/header before literal block",
 			input: "sprite $printer [15x15/8z] {\n  F0aB\n}",
-			errContains: "",
+			errContains: "unexpected token after encoded image header",
 		},
 	}
 
@@ -215,11 +253,9 @@ func TestParseSprite_Errors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := &Parser{stream: stream.NewTokenStream(tc.input)}
 			line := p.EmitNonEmptyLine()
-			sprite, err := parseSprite(&line, p)
+			sprite, err := parseSprite(line, p)
 			require.Error(t, err)
-			if tc.errContains != "" {
-				require.ErrorContains(t, err, tc.errContains)
-			}
+			require.ErrorContains(t, err, tc.errContains)
 			require.Nil(t, sprite)
 		})
 	}

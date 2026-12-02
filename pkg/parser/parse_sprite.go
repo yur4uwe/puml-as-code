@@ -1,14 +1,14 @@
 package parser
 
 import (
-	"errors"
 	"strconv"
 	"strings"
+
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/tokenizer"
 )
 
-func parseSprite(l *Line, feed LineFeed) (*ast.Sprite, error){
+func parseSprite(l Line, feed LineFeed) (*ast.Sprite, error) {
 	if _, ok := l.TryConsumeIdent("sprite"); !ok {
 		return nil, NewParserErrorf(l.Peek(), "expected 'sprite' keyword, got: %s(%s)", l.Peek().Type, l.Peek().Literal)
 	}
@@ -36,7 +36,7 @@ func parseSprite(l *Line, feed LineFeed) (*ast.Sprite, error){
 	case tokenizer.LBRACE: // literal raw bytes
 		sprite.Body, err = parseRasterBytes(feed, nextTok)
 	case tokenizer.LBRACKET: // encoded image
-		sprite.Body, err = parseEncoded(l)
+		sprite.Body, err = parseEncoded(&l)
 	default:
 		err = NewParserErrorf(nextTok, "unexpected token in sprite body parsing, expected any of: '<', '[' or '{', got: %s(%s)", nextTok.Type, nextTok.Literal)
 	}
@@ -47,8 +47,45 @@ func parseSprite(l *Line, feed LineFeed) (*ast.Sprite, error){
 	return sprite, nil
 }
 
-func parseSVG(l *Line, feed LineFeed) (*ast.SpriteSVG, error) {
-	return nil, errors.New("not implemented")
+func parseSVG(l Line, feed LineFeed) (*ast.SpriteSVG, error) {
+	opener := []tokenizer.Token{unamb(tokenizer.LANGLE), ident("svg")}
+	if !l.AssertSeq(opener) {
+		return nil, NewParserError(l.Peek(), "failed to match svg opening sequence")
+	}
+
+	start := l.Peek()
+	closer := []tokenizer.Token{
+		unamb(tokenizer.LANGLE),
+		unamb(tokenizer.SLASH),
+		ident("svg"),
+		unamb(tokenizer.RANGLE),
+	}
+
+	var markup strings.Builder
+	previousEndLine := start.Span.Start.Line
+	for line := l; !line.IsEmpty() && !line.IsDiagramEnd(); line = feed.EmitNonEmptyLine() {
+		lineStart := line.Peek()
+		for ; previousEndLine < lineStart.Span.Start.Line; previousEndLine++ {
+			markup.WriteByte('\n')
+		}
+
+		for line.Remaining() >= len(closer) {
+			if line.AssertSeq(closer) {
+				end := line.PeekTokenAt(len(closer) - 1)
+				markup.WriteString(line.SliceInputEnclosingTokens(lineStart, end))
+				return &ast.SpriteSVG{Markup: ast.Ident{
+					Literal: markup.String(),
+					Span:    tokenizer.SpanEnclosing(start, end),
+				}}, nil
+			}
+			line.Emit()
+		}
+
+		lineEnd := line.Tokens[len(line.Tokens)-1]
+		markup.WriteString(line.SliceInputEnclosingTokens(lineStart, lineEnd))
+		previousEndLine = lineEnd.Span.End.Line
+	}
+	return nil, ast.NewUnclosedBlockError("svg sprite", "</svg>")
 }
 
 func parseEncoded(l *Line) (*ast.SpriteEncoded, error) {
@@ -106,7 +143,14 @@ func parseEncoded(l *Line) (*ast.SpriteEncoded, error) {
 	}
 	b.HeaderSpan = tokenizer.SpanEnclosing(headerOpener, headerCloser)
 
+	if l.Remaining() == 0 {
+		return nil,	NewParserError(l.Peek(), "missing payload")
+	}
+
 	encodedStart := l.Peek()
+	if encodedStart.Type != tokenizer.IDENTIFIER {
+		return nil, NewParserErrorf(l.Peek(), "unexpected token after encoded image header, got %s(%s)", encodedStart.Type, encodedStart.Literal)
+	}
 	encoded := l.StringifyRemaining()
 	encodedEnd := l.Prev()
 	b.Data = ast.Ident{
@@ -119,8 +163,8 @@ func parseEncoded(l *Line) (*ast.SpriteEncoded, error) {
 func parseRasterBytes(feed LineFeed, opener tokenizer.Token) (*ast.SpriteLiteral, error) {
 	b := &ast.SpriteLiteral{}
 	spriteWidth := -1
-	for line := feed.EmitNonEmptyLine(); !line.IsEmpty(); line = feed.EmitNonEmptyLine() { // fallback
-		if line.IsDiagramEnd() {
+	for line := feed.EmitNonEmptyLine(); ; line = feed.EmitNonEmptyLine() { // fallback
+		if line.IsDiagramEnd() || line.IsEmpty() {
 			return nil, ast.NewUnclosedBlockError("raster sprite body", "}")
 		}
 		if closer, ok := line.TryConsumeType(tokenizer.RBRACE); ok {
