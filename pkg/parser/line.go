@@ -3,6 +3,7 @@ package parser
 import (
 	"slices"
 	"strings"
+
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/tokenizer"
 	"yur4uwe/pac/pkg/tokenizer/keyword"
@@ -21,6 +22,8 @@ type Line struct {
 
 	Tokens []tokenizer.Token
 	cursor int
+
+	packageSeparator string
 }
 
 func (p *Parser) EmitNonEmptyLine() Line {
@@ -44,6 +47,7 @@ func (p *Parser) EmitNonEmptyLine() Line {
 	l.Tokens = toks
 	l.Span, _ = tokenizer.TokenSliceSpan(toks)
 	l.actualLine = p.stream.SliceInput(l.Span.Start.Offset, l.Span.End.Offset)
+	l.packageSeparator = p.stream.PackageSeparator
 	return l
 }
 
@@ -72,10 +76,11 @@ func (p *Parser) PeekNonEmptyLine() Line {
 
 	span, _ := tokenizer.TokenSliceSpan(toks)
 	return Line{
-		Span:       span,
-		actualLine: p.stream.SliceInput(span.Start.Offset, span.End.Offset),
-		Tokens:     toks,
-		cursor:     0,
+		Span:             span,
+		actualLine:       p.stream.SliceInput(span.Start.Offset, span.End.Offset),
+		Tokens:           toks,
+		cursor:           0,
+		packageSeparator: p.stream.PackageSeparator,
 	}
 }
 
@@ -96,25 +101,27 @@ func (l *Line) Remaining() int {
 	return max(0, len(l.Tokens)-l.cursor)
 }
 
-// PeekTokenAt returns the idx-th token from the current cursor.
-// Returns EOF if the line is empty, or NEWLINE once past the end of the line.
-func (l *Line) PeekTokenAt(idx int) tokenizer.Token {
+// PeekAt returns the idx-th token from the current cursor.
+// Returns EOF if the line is empty, or EOL at the line terminator for out-of-range indexes.
+func (l *Line) PeekAt(idx int) tokenizer.Token {
 	if len(l.Tokens) == 0 {
 		return tokenizer.Token{Type: tokenizer.EOF}
 	}
 	target := l.cursor + idx
 	if target < 0 || target >= len(l.Tokens) {
-		return tokenizer.Token{Type: tokenizer.EOL}
+		return tokenizer.Token{Type: tokenizer.EOL, Span: tokenizer.SourceSpan{
+			Start: l.Span.End, End: l.Span.End,
+		}}
 	}
 	return l.Tokens[target]
 }
 
 func (l *Line) Peek() tokenizer.Token {
-	return l.PeekTokenAt(0)
+	return l.PeekAt(0)
 }
 
 func (l *Line) Emit() tokenizer.Token {
-	tok := l.PeekTokenAt(0)
+	tok := l.PeekAt(0)
 	if l.cursor < len(l.Tokens) {
 		l.cursor++
 	}
@@ -129,7 +136,7 @@ func (l *Line) Prev() tokenizer.Token {
 }
 
 func (l *Line) Assert(target tokenizer.Token) bool {
-	next := l.PeekTokenAt(0)
+	next := l.PeekAt(0)
 	if next.Type != target.Type {
 		return false
 	}
@@ -140,7 +147,7 @@ func (l *Line) Assert(target tokenizer.Token) bool {
 }
 
 func (l *Line) AssertType(targetType tokenizer.TokenType) bool {
-	return l.PeekTokenAt(0).Type == targetType
+	return l.PeekAt(0).Type == targetType
 }
 
 func (l *Line) AssertAny(targets ...tokenizer.Token) bool {
@@ -152,12 +159,12 @@ func (l *Line) AssertAnyType(targetTypes ...tokenizer.TokenType) bool {
 }
 
 func (l *Line) AssertKW(kw keyword.KeywordKind) bool {
-	return keyword.Classify(l.PeekTokenAt(0).Literal) == kw
+	return keyword.Classify(l.PeekAt(0).Literal) == kw
 }
 
 func (l *Line) AssertSeq(seq []tokenizer.Token) bool {
 	for i, t := range seq {
-		next := l.PeekTokenAt(i)
+		next := l.PeekAt(i)
 		if next.Type != t.Type {
 			return false
 		}
@@ -170,7 +177,7 @@ func (l *Line) AssertSeq(seq []tokenizer.Token) bool {
 
 func (l *Line) AssertTypeSeq(seq ...tokenizer.TokenType) bool {
 	for i, t := range seq {
-		if l.PeekTokenAt(i).Type != t {
+		if l.PeekAt(i).Type != t {
 			return false
 		}
 	}
@@ -236,10 +243,36 @@ func (l *Line) StringifyRemaining() string {
 // IsDiagramStart compares the first 2 tokens of the line against @start*.
 func (l *Line) IsDiagramStart() bool {
 	return l.AssertTypeSeq(tokenizer.AT, tokenizer.IDENTIFIER) &&
-		strings.HasPrefix(l.PeekTokenAt(1).Literal, "start")
+		strings.HasPrefix(l.PeekAt(1).Literal, "start")
 }
 
 func (l *Line) IsDiagramEnd() bool {
 	return l.AssertTypeSeq(tokenizer.AT, tokenizer.IDENTIFIER) &&
-		strings.HasPrefix(l.PeekTokenAt(1).Literal, "end")
+		strings.HasPrefix(l.PeekAt(1).Literal, "end")
+}
+
+func (l *Line) MatchPackageSeparatorAt(startIdx int) (int, bool) {
+	if l.packageSeparator == "" || l.IsEmpty() {
+		return 0, false
+	}
+	var sb strings.Builder
+	var lastEnd uint
+	for count := 1; ; count++ {
+		tok := l.PeekAt(startIdx + count - 1)
+		if tok.Type == tokenizer.EOL || tok.Type == tokenizer.NEWLINE {
+			break
+		}
+		if count > 1 && tok.Span.Start.Offset != lastEnd {
+			break
+		}
+		sb.WriteString(tok.Literal)
+		lastEnd = tok.Span.End.Offset
+		if sb.String() == l.packageSeparator {
+			return count, true
+		}
+		if sb.Len() >= len(l.packageSeparator) {
+			break
+		}
+	}
+	return 0, false
 }

@@ -11,6 +11,16 @@ import (
 )
 
 func TestRecovery(t *testing.T) {
+	t.Run("qualified target without a continuation reports the end of its line", func(t *testing.T) {
+		input := "@startuml\nclass A\npkg.Foo\n@enduml"
+		p := NewParser(dialect.NewGoDialect())
+		diag, err := p.Parse(input)
+
+		require.Error(t, err)
+		require.Len(t, diag.Diagnostics, 1)
+		require.EqualError(t, diag.Diagnostics[0].Err, "parser: expected relationship arrow or ':' after qualified target at 2:7")
+	})
+
 	t.Run("diagram level recovers past bad statement and parses subsequent statements", func(t *testing.T) {
 		input := `@startuml
 class ValidA

@@ -148,7 +148,7 @@ func readStartBound(l *Line) (*ast.DiagramBound, error) {
 			File: l.SliceInputEnclosingTokens(tokens...),
 		}
 
-		if l.PeekTokenAt(2).Type != tokenizer.EQUALS {
+		if l.PeekAt(2).Type != tokenizer.EQUALS {
 			l.TryConsumeType(tokenizer.COMMA)
 			captionTokens := l.ConsumeUntilType(tokenizer.EOF, tokenizer.NEWLINE, tokenizer.COMMA, tokenizer.RBRACE)
 			if l.AssertAnyType(tokenizer.EOF, tokenizer.NEWLINE) {

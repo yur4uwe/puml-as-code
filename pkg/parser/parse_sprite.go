@@ -71,7 +71,7 @@ func parseSVG(l Line, feed LineFeed) (*ast.SpriteSVG, error) {
 
 		for line.Remaining() >= len(closer) {
 			if line.AssertSeq(closer) {
-				end := line.PeekTokenAt(len(closer) - 1)
+				end := line.PeekAt(len(closer) - 1)
 				markup.WriteString(line.SliceInputEnclosingTokens(lineStart, end))
 				return &ast.SpriteSVG{Markup: ast.Ident{
 					Literal: markup.String(),
@@ -98,7 +98,7 @@ func parseEncoded(l *Line) (*ast.SpriteEncoded, error) {
 		if len(sizeInts) != 2 {
 			return nil, NewParserError(sizeTok, "the size must be of form '15x15'")
 		}
-		width, err  := strconv.Atoi(sizeInts[0])
+		width, err := strconv.Atoi(sizeInts[0])
 		if err != nil {
 			return nil, WrapParserError(sizeTok, err)
 		}
@@ -107,7 +107,7 @@ func parseEncoded(l *Line) (*ast.SpriteEncoded, error) {
 			return nil, WrapParserError(sizeTok, err)
 		}
 
-		b.Width  = width
+		b.Width = width
 		b.Height = height
 	}
 	if _, ok := l.TryConsumeType(tokenizer.SLASH); !ok {
@@ -127,7 +127,7 @@ func parseEncoded(l *Line) (*ast.SpriteEncoded, error) {
 		if err != nil {
 			return nil, WrapParserError(grayLevel, err)
 		}
-		
+
 		switch level {
 		case 4, 8, 16:
 			// valid levels
@@ -144,7 +144,7 @@ func parseEncoded(l *Line) (*ast.SpriteEncoded, error) {
 	b.HeaderSpan = tokenizer.SpanEnclosing(headerOpener, headerCloser)
 
 	if l.Remaining() == 0 {
-		return nil,	NewParserError(l.Peek(), "missing payload")
+		return nil, NewParserError(l.Peek(), "missing payload")
 	}
 
 	encodedStart := l.Peek()
@@ -155,7 +155,7 @@ func parseEncoded(l *Line) (*ast.SpriteEncoded, error) {
 	encodedEnd := l.Prev()
 	b.Data = ast.Ident{
 		Literal: encoded,
-		Span: tokenizer.SpanEnclosing(encodedStart, encodedEnd),
+		Span:    tokenizer.SpanEnclosing(encodedStart, encodedEnd),
 	}
 	return b, nil
 }

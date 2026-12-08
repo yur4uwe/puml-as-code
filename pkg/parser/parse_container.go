@@ -130,21 +130,15 @@ func (p *Parser) parseContainer(tok tokenizer.Token) (*ast.Container, error) {
 	unclosedBlockErr := ast.NewUnclosedBlockError(tok.Literal, "}")
 
 	for {
-		for {
-			if _, ok := p.stream.TryConsumeType(tokenizer.NEWLINE); !ok {
-				break
-			}
-		}
-
-		if p.stream.AssertType(tokenizer.EOF) || p.isEndMarker() {
+		line := p.PeekNonEmptyLine()
+		if line.IsEmpty() || line.IsDiagramEnd() {
 			p.ast.RecordError(unclosedBlockErr, lbraceTok.Span, container)
 			break
-		} else if p.stream.AssertType(tokenizer.RBRACE) {
+		} else if line.AssertType(tokenizer.RBRACE) {
 			break
 		}
 
-		innerTok := p.stream.Emit()
-		stmt := p.routeContainerStatement(innerTok)
+		stmt := p.routeContainerStatement(&line)
 		if stmt != nil {
 			container.Statements = append(container.Statements, stmt)
 		}

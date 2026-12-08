@@ -6,7 +6,7 @@ import (
 	"yur4uwe/pac/pkg/tokenizer/keyword"
 )
 
-func isAdjacent(prev, curr tokenizer.Token) bool {
+func areAdjacent(prev, curr tokenizer.Token) bool {
 	return prev.Span.End.Offset == curr.Span.Start.Offset
 }
 
@@ -23,6 +23,121 @@ func isRelStartArrow(tok tokenizer.Token) bool {
 	}
 }
 
+func (p *Parser) disambiguateIdentL(l *Line, identTok tokenizer.Token) (ast.Statement, error) {
+	// The stream has consumed identTok; the peeked line still starts at it.
+	offset := 1
+	prevTok := identTok
+	isQualified := false
+	for {
+		nextTok := l.PeekAt(offset)
+		if !areAdjacent(prevTok, nextTok) {
+			break
+		}
+
+		count, ok := l.MatchPackageSeparatorAt(offset)
+		if !ok {
+			break
+		}
+
+		sepEndTok := l.PeekAt(offset + count - 1)
+		followingIdent := l.PeekAt(offset + count)
+		// if isRelStartArrow(sepEndTok) we can have -left-> arrow (or -left[...]->)
+		// we must anticipate this case
+		if followingIdent.Type != tokenizer.IDENTIFIER || !areAdjacent(sepEndTok, followingIdent) {
+			break
+		} else if followingIdent.Type == tokenizer.IDENTIFIER {
+			// warn on -left-, -right-, -up-, -down-
+			// probably needs a better heuristic
+			word := followingIdent.Literal
+			switch word {
+			case "left", "right", "up", "down":
+				p.recordWarningf(followingIdent, nil, "%q has no effect on relationship", word)
+			}
+		}
+
+		isQualified = true
+		offset += count + 1
+		prevTok = followingIdent
+	}
+
+	nextTok := l.PeekAt(offset)
+
+	// right after non-adjecent ident check for uniquely relationship
+	// identifying tokens
+	if isRelStartArrow(nextTok) {
+		return p.parseRelationship(identTok)
+	}
+
+	if isQualified {
+		switch nextTok.Type {
+		case tokenizer.STRING:
+			// it is a relationship multiplicity
+			return p.parseRelationship(identTok)
+		case tokenizer.COLON:
+			// either a relationship like: A::field --> B
+			// or an inline member like: A : field
+			if l.PeekAt(offset+1).Type == tokenizer.COLON {
+				return p.parseRelationship(identTok)
+			}
+			return p.parseInlineMember(identTok)
+		}
+
+		return nil, NewParserError(nextTok, "expected relationship arrow or ':' after qualified target")
+	}
+
+	switch nextTok.Type {
+	case tokenizer.LBRACE:
+		if keyword.Classify(identTok.Literal) == keyword.Skinparam {
+			return p.parseSkinparamRoot(identTok)
+		}
+		// delegate to keyword resolution
+		return nil, nil
+	case tokenizer.STRING:
+		followingTok := l.PeekAt(offset + 1)
+		if followingTok.Type == tokenizer.IDENTIFIER {
+			// We should have a container or an entity
+			if followingTok.Literal == "o" || followingTok.Literal == "x" {
+				return p.parseRelationship(identTok)
+			}
+			// delegate to keyword resolution
+			return nil, nil
+		} else if followingTok.Type == tokenizer.LANGLE {
+			// handle class "name" <t> vs User "1" --> "*" Order
+			followingTok = l.PeekAt(offset + 2)
+			switch followingTok.Type {
+			case tokenizer.PIPE, tokenizer.DOT, tokenizer.DASH:
+				return p.parseRelationship(identTok)
+			case tokenizer.LANGLE:
+				// stereotype
+				return nil, nil
+			case tokenizer.IDENTIFIER:
+				// generic
+				return nil, nil
+			default:
+				return nil, NewParserError(followingTok, "must be either relationship continuation or generic identifier")
+			}
+		} else if followingTok.Type == tokenizer.HASH {
+			afterHash := l.PeekAt(offset + 2)
+			if afterHash.Type == tokenizer.DASH || afterHash.Type == tokenizer.DOT {
+				return p.parseRelationship(identTok)
+			}
+			return nil, nil // entity with color e.g. class "Foo" #red
+		} else if isRelStartArrow(followingTok) {
+			return p.parseRelationship(identTok)
+		} else {
+			return nil, nil
+		}
+	case tokenizer.COLON:
+		if l.PeekAt(offset+1).Type == tokenizer.COLON {
+			return p.parseRelationship(identTok)
+		}
+		return p.parseInlineMember(identTok)
+	default:
+		// return error here
+		return nil, nil
+	}
+}
+
 func (p *Parser) disambiguateIdent(identTok tokenizer.Token) (ast.Statement, error) {
 	prevTok := identTok
 	offst := 0
@@ -30,7 +145,7 @@ func (p *Parser) disambiguateIdent(identTok tokenizer.Token) (ast.Statement, err
 
 	for {
 		nextTok := p.stream.PeekTokenAt(offst)
-		if !isAdjacent(prevTok, nextTok) {
+		if !areAdjacent(prevTok, nextTok) {
 			break
 		}
 
@@ -44,7 +159,7 @@ func (p *Parser) disambiguateIdent(identTok tokenizer.Token) (ast.Statement, err
 		followingIdent := p.stream.PeekTokenAt(offst + count)
 		// if isRelStartArrow(sepEndTok) we can have -left-> arrow (or -left[...]->)
 		// we must anticipate this case
-		if followingIdent.Type != tokenizer.IDENTIFIER || !isAdjacent(sepEndTok, followingIdent) {
+		if followingIdent.Type != tokenizer.IDENTIFIER || !areAdjacent(sepEndTok, followingIdent) {
 			break
 		} else if followingIdent.Type == tokenizer.IDENTIFIER {
 			// warn on -left-, -right-, -up-, -down-

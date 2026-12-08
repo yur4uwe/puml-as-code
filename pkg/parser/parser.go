@@ -154,7 +154,10 @@ func (p *Parser) Parse(input string) (*ast.Diagram, error) {
 	return p.ast, nil
 }
 
-func (p *Parser) parseContainerStatement(tok tokenizer.Token) (ast.Statement, error) {
+func (p *Parser) parseStreamStatement(l *Line, tok tokenizer.Token, diagramLevel bool) (ast.Statement, error) {
+	if diagramLevel && tok.Type == tokenizer.LANGLE && p.stream.AssertSeq([]tokenizer.Token{ident("style"), unamb(tokenizer.RANGLE)}) {
+		return p.parseStyleBlock()
+	}
 	if tok.Type == tokenizer.EXCLAMATION {
 		return p.parseDirective(tok)
 	}
@@ -170,11 +173,23 @@ func (p *Parser) parseContainerStatement(tok tokenizer.Token) (ast.Statement, er
 		}
 	}
 
-	if stmt, err := p.disambiguateIdent(tok); stmt != nil || err != nil {
+	if stmt, err := p.disambiguateIdentL(l, tok); stmt != nil || err != nil {
 		return stmt, err
 	}
 
 	switch keyword.Classify(tok.Literal) {
+	case keyword.Skinparam:
+		if diagramLevel {
+			return p.parseSkinparamRoot(tok)
+		}
+	case keyword.Title:
+		if diagramLevel {
+			return p.parseLayoutStatement(tok, nil)
+		}
+	case keyword.Scale:
+		if diagramLevel {
+			return p.parseScale()
+		}
 	case keyword.Header,
 		keyword.Footer,
 		keyword.Legend:
@@ -185,6 +200,9 @@ func (p *Parser) parseContainerStatement(tok tokenizer.Token) (ast.Statement, er
 		if nextKW == keyword.Header || nextKW == keyword.Footer || nextKW == keyword.Legend || nextKW == keyword.Title {
 			actualKwTok := p.stream.Emit()
 			return p.parseLayoutStatement(actualKwTok, &tok)
+		}
+		if diagramLevel {
+			return nil, NewParserError(tok, "Unexpected token after direction")
 		}
 		return nil, NewParserError(tok, "Unexpected direction keyword in container")
 	case keyword.Caption:
@@ -232,14 +250,14 @@ func isEntityKeyword(kw keyword.KeywordKind) bool {
 	}
 }
 
-func (p *Parser) parseDiagramOnlyStatement(l *Line) (ast.Statement, error) {
+func (p *Parser) parseDiagramStatement(l *Line) (ast.Statement, error) {
 	// Line-based procedures: consume the peeked line only on match.
 	switch keyword.Classify(l.Peek().Literal) {
 	case keyword.Hide, keyword.Show, keyword.Remove, keyword.Restore:
 		p.consumeLine(l)
 		return parseVisibilityCommand(l)
 	case keyword.Direction:
-		if l.PeekTokenAt(1).Literal == "to" {
+		if l.PeekAt(1).Literal == "to" {
 			p.consumeLine(l)
 			return parseDiagDirection(l)
 		}
@@ -265,38 +283,5 @@ func (p *Parser) parseDiagramOnlyStatement(l *Line) (ast.Statement, error) {
 
 	// Unmigrated stream-based procedures: emit only the first token.
 	tok := p.stream.Emit()
-	if tok.Type == tokenizer.LANGLE && p.stream.AssertSeq([]tokenizer.Token{ident("style"), unamb(tokenizer.RANGLE)}) {
-		return p.parseStyleBlock()
-	}
-	if tok.Type == tokenizer.EXCLAMATION {
-		return p.parseDirective(tok)
-	}
-
-	if stmt, err := p.disambiguateIdent(tok); stmt != nil || err != nil {
-		return stmt, err
-	}
-
-	switch keyword.Classify(tok.Literal) {
-	case keyword.Skinparam:
-		return p.parseSkinparamRoot(tok)
-	case keyword.Title,
-		keyword.Header,
-		keyword.Footer,
-		keyword.Legend:
-		return p.parseLayoutStatement(tok, nil)
-	case keyword.Scale:
-		return p.parseScale()
-	case keyword.Direction:
-		nextTok := p.stream.PeekTokenAt(0)
-		if nextKW := keyword.Classify(nextTok.Literal); nextKW == keyword.Header ||
-			nextKW == keyword.Footer ||
-			nextKW == keyword.Legend ||
-			nextKW == keyword.Title {
-			actualKwTok := p.stream.Emit()
-			return p.parseLayoutStatement(actualKwTok, &tok)
-		}
-		return nil, NewParserError(tok, "Unexpected token after direction")
-	}
-
-	return nil, nil
+	return p.parseStreamStatement(l, tok, true)
 }
