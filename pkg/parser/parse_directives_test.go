@@ -77,9 +77,10 @@ func TestParseIncludeDirectives(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			p.stream.Emit() // consume '!'
-			dirTok := p.stream.Emit()
-			got, _ := p.parseIncludeDirective(dirTok)
+			l := p.EmitNonEmptyLine()
+			l.Emit()
+			nameTok := l.Emit()
+			got, _ := parseIncludeDirectiveL(&l, nameTok)
 
 			require.False(t, p.ast.HasErrors())
 			require.NotNil(t, got)
@@ -121,8 +122,8 @@ func TestParseDirectiveRecovery(t *testing.T) {
 			Dialect: dialect.NewGoDialect(),
 			ast:     &ast.Diagram{},
 		}
-		exclTok := p.stream.Emit()
-		got, err := p.parseDirective(exclTok)
+		l := p.EmitNonEmptyLine()
+		got, err := parseDirectiveL(&l)
 
 		require.Error(t, err)
 		require.Nil(t, got)

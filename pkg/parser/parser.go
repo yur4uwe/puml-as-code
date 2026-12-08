@@ -159,7 +159,8 @@ func (p *Parser) parseStreamStatement(l *Line, tok tokenizer.Token, diagramLevel
 		return p.parseStyleBlock()
 	}
 	if tok.Type == tokenizer.EXCLAMATION {
-		return p.parseDirective(tok)
+		p.consumeLine(l)
+		return parseDirectiveL(l)
 	}
 	if visibility := mapTokenToVisibility(tok.Type); visibility != ast.VisibilityUnknown {
 		next := p.stream.PeekTokenAt(0)

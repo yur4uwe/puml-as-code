@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"yur4uwe/pac/pkg/parser/ast"
+	"yur4uwe/pac/pkg/stream"
 	"yur4uwe/pac/pkg/tokenizer"
 	"yur4uwe/pac/pkg/tokenizer/keyword"
 )
@@ -24,6 +25,19 @@ type Line struct {
 	cursor int
 
 	packageSeparator string
+}
+
+func LineFromText(s string) Line {
+	stream := stream.NewTokenStream(s)
+	toks := stream.ConsumeUntilType(tokenizer.NEWLINE)
+	span, _ := tokenizer.TokenSliceSpan(toks)
+	return Line{
+		Tokens:     toks,
+		Span:       span,
+		actualLine: s,
+
+		packageSeparator: ".",
+	}
 }
 
 func (p *Parser) EmitNonEmptyLine() Line {
