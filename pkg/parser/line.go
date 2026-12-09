@@ -12,6 +12,13 @@ import (
 
 type LineFeed interface {
 	EmitNonEmptyLine() Line
+	// PeekNonEmptyLine added to defensively check for unexpected closing markers
+	// without consuming them so that upstream can check them
+	PeekNonEmptyLine() Line
+	// LastEmittedLineEnd added to track full span of the statement on error (and happy) paths
+	// This was neccessary because downstream callers can emit arbitrary amount of lines
+	// before control flow is returned
+	LastEmittedLineEnd() tokenizer.Pos
 }
 
 type Line struct {
@@ -62,6 +69,8 @@ func (p *Parser) EmitNonEmptyLine() Line {
 	l.Span, _ = tokenizer.TokenSliceSpan(toks)
 	l.actualLine = p.stream.SliceInput(l.Span.Start.Offset, l.Span.End.Offset)
 	l.packageSeparator = p.stream.PackageSeparator
+	p.stream.EmitCommentToks()
+	l.Trailing = p.dumpTrivia()
 	return l
 }
 
@@ -96,6 +105,10 @@ func (p *Parser) PeekNonEmptyLine() Line {
 		cursor:           0,
 		packageSeparator: p.stream.PackageSeparator,
 	}
+}
+
+func (p *Parser) LastEmittedLineEnd() tokenizer.Pos {
+	return p.stream.LastSemanticToken().EndPos()
 }
 
 // consumeLine consumes all tokens of a peeked Line from the underlying stream
@@ -263,6 +276,10 @@ func (l *Line) IsDiagramStart() bool {
 func (l *Line) IsDiagramEnd() bool {
 	return l.AssertTypeSeq(tokenizer.AT, tokenizer.IDENTIFIER) &&
 		strings.HasPrefix(l.PeekAt(1).Literal, "end")
+}
+
+func (l *Line) IsStyleTagEnd() bool {
+	return l.AssertTypeSeq(tokenizer.LANGLE, tokenizer.SLASH, tokenizer.IDENTIFIER, tokenizer.RANGLE) && l.PeekAt(2).Literal == "style"
 }
 
 func (l *Line) MatchPackageSeparatorAt(startIdx int) (int, bool) {

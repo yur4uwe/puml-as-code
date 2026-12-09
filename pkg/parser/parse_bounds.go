@@ -66,7 +66,7 @@ func readStartBound(l *Line) (*ast.DiagramBound, error) {
 
 	if !l.AssertType(tokenizer.LPAREN) && !l.AssertType(tokenizer.LBRACE) {
 		diag.TrailingName = l.StringifyRemaining()
-		diag.SetMetadata(l.Span, nil, nil)
+		diag.SetMetadata(l.Span, nil, l.Trailing)
 		return diag, nil
 	}
 
@@ -135,7 +135,7 @@ func readStartBound(l *Line) (*ast.DiagramBound, error) {
 
 	if !l.AssertType(tokenizer.LBRACE) {
 		diag.TrailingName = l.StringifyRemaining()
-		diag.SetMetadata(l.Span, nil, nil)
+		diag.SetMetadata(l.Span, nil, l.Trailing)
 		return diag, nil
 	}
 
@@ -185,7 +185,7 @@ func readStartBound(l *Line) (*ast.DiagramBound, error) {
 		return nil, fmt.Errorf("expected newline after diagram bounds, got: %s", l.Peek().Type)
 	}
 
-	diag.SetMetadata(l.Span, nil, nil)
+	diag.SetMetadata(l.Span, nil, l.Trailing)
 	return diag, nil
 }
 

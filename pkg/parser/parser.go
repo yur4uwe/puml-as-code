@@ -155,9 +155,6 @@ func (p *Parser) Parse(input string) (*ast.Diagram, error) {
 }
 
 func (p *Parser) parseStreamStatement(l *Line, tok tokenizer.Token, diagramLevel bool) (ast.Statement, error) {
-	if diagramLevel && tok.Type == tokenizer.LANGLE && p.stream.AssertSeq([]tokenizer.Token{ident("style"), unamb(tokenizer.RANGLE)}) {
-		return p.parseStyleBlock()
-	}
 	if tok.Type == tokenizer.EXCLAMATION {
 		p.consumeLine(l)
 		return parseDirectiveL(l)
@@ -280,6 +277,11 @@ func (p *Parser) parseDiagramStatement(l *Line) (ast.Statement, error) {
 	if !p.IsBoundless && l.IsDiagramEnd() {
 		p.consumeLine(l)
 		return readEndBounds(l)
+	}
+
+	if l.AssertTypeSeq(tokenizer.LANGLE, tokenizer.IDENTIFIER, tokenizer.RANGLE) && l.PeekAt(1).Literal == "style" {
+		p.consumeLine(l)
+		return p.parseStyleBlock(l, p)
 	}
 
 	// Unmigrated stream-based procedures: emit only the first token.

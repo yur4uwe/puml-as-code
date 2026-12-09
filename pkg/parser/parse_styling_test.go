@@ -4,12 +4,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"yur4uwe/pac/internal/testutil"
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/parser/dialect"
 	"yur4uwe/pac/pkg/stream"
 	"yur4uwe/pac/pkg/tokenizer"
-	"yur4uwe/pac/pkg/tokenizer/keyword"
 )
 
 func newDirectParser(input string) (*Parser, tokenizer.Token) {
@@ -24,6 +22,12 @@ func newDirectParser(input string) (*Parser, tokenizer.Token) {
 			return p, tok
 		}
 	}
+}
+
+func newStyleParser(input string) (*Parser, Line) {
+	p := NewParser(dialect.NewGoDialect())
+	p.stream = stream.NewTokenStream(input)
+	return p, p.EmitNonEmptyLine()
 }
 
 // -----------------------------------------------------------------------------
@@ -73,8 +77,8 @@ class, interface {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p, _ := newDirectParser(tc.input)
-			sb, _ := p.parseStyleBlock()
+			p, opening := newStyleParser(tc.input)
+			sb, _ := p.parseStyleBlock(&opening, p)
 			require.NotNil(t, sb)
 			require.False(t, p.ast.HasErrors())
 			assertBlockClosed(t, sb)
@@ -91,326 +95,141 @@ class, interface {
 }
 
 func TestParseStyleBlock_Errors(t *testing.T) {
-	tests := []struct {
-		name           string
-		input          string
-		bs             expectedBlockState
-		ruleBs         expectedBlockState
-		errContains    string
-		wantStatements int
-		want           *ast.StyleBlock
-	}{
-		{
-			name:           "unterminated style block",
-			input:          "<style>\nroot {\nFontColor: red;\n}\n",
-			bs:             expectBlockUnclosed,
-			ruleBs:         expectBlockClosed,
-			errContains:    "unclosed <style>: expected </style>",
-			wantStatements: 1,
-			want: &ast.StyleBlock{
-				Statements: []ast.Statement{
-					&ast.StyleRule{
-						Selectors: []string{"root"},
-						Statements: []ast.Statement{
-							&ast.StyleDeclaration{
-								Property: "FontColor",
-								Value:    "red",
-							},
-						},
-					},
-				},
-			},
-		},
-		{
-			name:           "unterminated rule in style block",
-			input:          "<style>\nroot {\nFontColor: red;\n</style>\n",
-			bs:             expectBlockClosed,
-			ruleBs:         expectBlockUnclosed,
-			errContains:    "unclosed style rule: expected }",
-			wantStatements: 1,
-			want: &ast.StyleBlock{
-				Statements: []ast.Statement{
-					&ast.StyleRule{
-						Selectors: []string{"root"},
-						Statements: []ast.Statement{
-							&ast.StyleDeclaration{
-								Property: "FontColor",
-								Value:    "red",
-							},
-						},
-					},
-				},
-			},
-		},
-		{
-			name:           "empty selector list",
-			input:          "<style>\n, {\nFontColor: red;\n}\n</style>\n",
-			bs:             expectBlockClosed,
-			ruleBs:         expectBlockClosed,
-			errContains:    "empty selector in style rule",
-			wantStatements: 1,
-			want: &ast.StyleBlock{
-				Statements: []ast.Statement{
-					&ast.StyleRule{
-						Selectors: []string{"", ""},
-						Statements: []ast.Statement{
-							&ast.StyleDeclaration{
-								Property: "FontColor",
-								Value:    "red",
-							},
-						},
-					},
-				},
-			},
-		},
-		{
-			name:           "missing opening brace after style rule",
-			input:          "<style>\nroot\n</style>\n",
-			bs:             expectBlockClosed,
-			errContains:    "Expected opening brace after style rule",
-			wantStatements: 1,
-			want: &ast.StyleBlock{
-				Statements: []ast.Statement{
-					&ast.StyleRule{
-						Selectors: []string{"root"},
-					},
-				},
-			},
-		},
-		{
-			name:           "unexpected token in style rule body",
-			input:          "<style>\nroot {\n@invalid\nFontColor: red;\n}\n</style>\n",
-			bs:             expectBlockClosed,
-			ruleBs:         expectBlockClosed,
-			errContains:    "Expected style property name or rule selector",
-			wantStatements: 1,
-			want: &ast.StyleBlock{
-				Statements: []ast.Statement{
-					&ast.StyleRule{
-						Selectors: []string{"root"},
-						Statements: []ast.Statement{
-							&ast.StyleDeclaration{
-								Property: "FontColor",
-								Value:    "red",
-							},
-						},
-					},
-				},
-			},
-		},
-		{
-			name:           "missing value after style declaration",
-			input:          "<style>\nroot {\nFontColor:\n}\n</style>\n",
-			bs:             expectBlockClosed,
-			ruleBs:         expectBlockClosed,
-			errContains:    "expected value after style declaration",
-			wantStatements: 1,
-			want: &ast.StyleBlock{
-				Statements: []ast.Statement{
-					&ast.StyleRule{
-						Selectors: []string{"root"},
-					},
-				},
-			},
-		},
-	}
+	p, opening := newStyleParser("<style>\nroot {\nFontColor: red;\n}\n")
+	sb, err := p.parseStyleBlock(&opening, p)
+	require.Nil(t, sb)
+	require.ErrorContains(t, err, "unclosed <style>: expected </style>")
+}
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			p, _ := newDirectParser(tc.input)
-			sb, err := p.parseStyleBlock()
-			if tc.bs == expectBlockUnclosed {
-				require.Nil(t, sb)
-				require.Error(t, err)
-				require.Contains(t, err.Error(), tc.errContains)
-				return
-			}
-			require.NoError(t, err)
-			require.NotNil(t, sb)
+func TestParseStyleBlock_OpeningLine(t *testing.T) {
+	t.Run("closing tag on opening line", func(t *testing.T) {
+		p, opening := newStyleParser("<style></style>")
+		block, err := p.parseStyleBlock(&opening, p)
+		require.NoError(t, err)
+		assertBlockClosed(t, block)
+		require.Empty(t, block.Statements)
+	})
 
-			switch tc.bs {
-			case expectNoBlock:
-				assertBlockBodyless(t, sb)
-			case expectBlockClosed:
-				assertBlockClosed(t, sb)
-			case expectBlockUnclosed:
-				assertBlockUnclosed(t, sb)
-			}
+	t.Run("bad statement on opening line", func(t *testing.T) {
+		input := "@startuml\n<style> junk\n</style>\n@enduml"
+		diagram, err := NewParser(dialect.NewGoDialect()).Parse(input)
+		require.Error(t, err)
+		require.Len(t, diagram.Statements, 3)
+		block, ok := diagram.Statements[1].(*ast.StyleBlock)
+		require.True(t, ok)
+		assertBlockClosed(t, block)
+		require.Len(t, block.Statements, 1)
+		assertBadStyleStatement(t, input, block.Statements[0], diagram.Diagnostics, "junk", "undefined declaration")
+	})
+}
 
-			require.True(t, p.ast.HasErrors(), "expected parser to record diagnostics on bad syntax")
-			require.NotEmpty(t, p.ast.Diagnostics)
-			require.Contains(t, p.ast.Diagnostics[0].Message, tc.errContains)
-			require.Len(t, sb.Statements, tc.wantStatements)
-
-			if tc.ruleBs != expectNoBlock && len(sb.Statements) > 0 {
-				if rule, ok := sb.Statements[0].(*ast.StyleRule); ok {
-					switch tc.ruleBs {
-					case expectBlockClosed:
-						assertBlockClosed(t, rule)
-					case expectBlockUnclosed:
-						assertBlockUnclosed(t, rule)
-					}
-				}
-			}
-
-			testutil.SemanticEqual(t, tc.want, sb)
-		})
-	}
+func TestParseStyleBlock_PreservesDiagramEnd(t *testing.T) {
+	input := "@startuml\n<style>\n@enduml"
+	diagram, err := NewParser(dialect.NewGoDialect()).Parse(input)
+	require.ErrorContains(t, err, "unclosed <style>: expected </style>")
+	require.Len(t, diagram.Statements, 3)
+	assertBadStyleStatement(t, input, diagram.Statements[1], diagram.Diagnostics, "<style>", "unclosed <style>")
+	end, ok := diagram.Statements[2].(*ast.DiagramBound)
+	require.True(t, ok)
+	require.False(t, end.IsStart)
 }
 
 func TestParseStyleBlock_Recovery(t *testing.T) {
 	tests := []struct {
-		name           string
-		input          string
-		bs             expectedBlockState
-		wantStatements int
-		want           *ast.StyleBlock
+		name        string
+		badRule     string
+		nextRule    string
+		errContains string
 	}{
 		{
-			name:           "restore to next rule on empty selector",
-			input:          "<style>\n, {\nFontColor: red;\n}\nclass {\nBackgroundColor: blue;\n}\n</style>\nclass NextClass",
-			bs:             expectBlockClosed,
-			wantStatements: 2,
-			want: &ast.StyleBlock{
-				Statements: []ast.Statement{
-					&ast.StyleRule{
-						Selectors: []string{"", ""},
-						Statements: []ast.Statement{
-							&ast.StyleDeclaration{
-								Property: "FontColor",
-								Value:    "red",
-							},
-						},
-					},
-					&ast.StyleRule{
-						Selectors: []string{"class"},
-						Statements: []ast.Statement{
-							&ast.StyleDeclaration{
-								Property: "BackgroundColor",
-								Value:    "blue",
-							},
-						},
-					},
-				},
-			},
+			name:        "empty selector",
+			badRule:     ", {",
+			nextRule:    "\nclass {\nBackgroundColor: blue;\n}",
+			errContains: "empty selector in style rule",
 		},
 		{
-			name:           "restore to next rule on missing opening brace",
-			input:          "<style>\nroot\nclass {\nBackgroundColor: blue;\n}\n</style>\nclass NextClass",
-			bs:             expectBlockClosed,
-			wantStatements: 2,
-			want: &ast.StyleBlock{
-				Statements: []ast.Statement{
-					&ast.StyleRule{
-						Selectors: []string{"root"},
-					},
-					&ast.StyleRule{
-						Selectors: []string{"class"},
-						Statements: []ast.Statement{
-							&ast.StyleDeclaration{
-								Property: "BackgroundColor",
-								Value:    "blue",
-							},
-						},
-					},
-				},
-			},
+			name:        "missing opening brace",
+			badRule:     "root",
+			nextRule:    "\nclass {\nBackgroundColor: blue;\n}",
+			errContains: "undefined declaration",
 		},
 		{
-			name:           "restore past bad token inside rule body",
-			input:          "<style>\nroot {\n@invalid\nFontColor: red;\n}\n</style>\nclass NextClass",
-			bs:             expectBlockClosed,
-			wantStatements: 1,
-			want: &ast.StyleBlock{
-				Statements: []ast.Statement{
-					&ast.StyleRule{
-						Selectors: []string{"root"},
-						Statements: []ast.Statement{
-							&ast.StyleDeclaration{
-								Property: "FontColor",
-								Value:    "red",
-							},
-						},
-					},
-				},
-			},
-		},
-		{
-			name:           "restore past missing value in declaration",
-			input:          "<style>\nroot {\nFontColor:\nMargin: 10;\n}\n</style>\nclass NextClass",
-			bs:             expectBlockClosed,
-			wantStatements: 1,
-			want: &ast.StyleBlock{
-				Statements: []ast.Statement{
-					&ast.StyleRule{
-						Selectors: []string{"root"},
-						Statements: []ast.Statement{
-							&ast.StyleDeclaration{
-								Property: "Margin",
-								Value:    "10",
-							},
-						},
-					},
-				},
-			},
-		},
-		{
-			name:           "restore on unclosed rule before style block closer",
-			input:          "<style>\nroot {\nFontColor: red;\n</style>\nclass NextClass",
-			bs:             expectBlockClosed,
-			wantStatements: 1,
-			want: &ast.StyleBlock{
-				Statements: []ast.Statement{
-					&ast.StyleRule{
-						Selectors: []string{"root"},
-						Statements: []ast.Statement{
-							&ast.StyleDeclaration{
-								Property: "FontColor",
-								Value:    "red",
-							},
-						},
-					},
-				},
-			},
+			name:        "missing closing brace",
+			badRule:     "root {\nFontColor: red;",
+			errContains: "unclosed style rule: expected }",
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p, _ := newDirectParser(tc.input)
-			sb, _ := p.parseStyleBlock()
-			require.NotNil(t, sb)
-			require.True(t, p.ast.HasErrors(), "expected parser to record diagnostics on bad syntax")
+			input := "@startuml\n<style>\n" + tc.badRule + tc.nextRule + "\n</style>\nclass NextClass\n@enduml"
+			diagram, err := NewParser(dialect.NewGoDialect()).Parse(input)
+			require.Error(t, err)
+			require.NotNil(t, diagram)
+			require.Len(t, diagram.Statements, 4)
 
-			switch tc.bs {
-			case expectNoBlock:
-				assertBlockBodyless(t, sb)
-			case expectBlockClosed:
-				assertBlockClosed(t, sb)
-			case expectBlockUnclosed:
-				assertBlockUnclosed(t, sb)
-			}
+			block, ok := diagram.Statements[1].(*ast.StyleBlock)
+			require.True(t, ok, "expected a StyleBlock, got %T", diagram.Statements[1])
+			assertBlockClosed(t, block)
+			next, ok := diagram.Statements[2].(*ast.Entity)
+			require.True(t, ok)
+			require.Equal(t, "NextClass", next.Identifier.EntityName())
 
-			require.Len(t, sb.Statements, tc.wantStatements)
-			testutil.SemanticEqual(t, tc.want, sb)
-
-			if tc.bs == expectBlockUnclosed {
-				require.True(t, p.stream.AssertType(tokenizer.EOF), "expected stream to reach EOF on unclosed block")
+			if tc.nextRule == "" {
+				require.Len(t, block.Statements, 1)
 			} else {
-				// Next token must be the separating newline
-				require.Equal(t, tokenizer.NEWLINE, p.stream.PeekTokenAt(0).Type, "expected next token to be NEWLINE after recovery")
-
-				// Canary assertion: consume newline and parse subsequent statement
-				p.stream.Emit()
-				nextTok := p.stream.Emit()
-				require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
-				nextEnt, err := p.parseEntity(nextTok)
-				require.NoError(t, err)
-				require.NotNil(t, nextEnt)
-				require.Equal(t, "NextClass", nextEnt.Identifier.EntityName())
+				require.Len(t, block.Statements, 2)
+				rule, ok := block.Statements[1].(*ast.StyleRule)
+				require.True(t, ok)
+				require.Equal(t, []string{"class"}, rule.Selectors)
 			}
+			assertBadStyleStatement(t, input, block.Statements[0], diagram.Diagnostics, tc.badRule, tc.errContains)
 		})
 	}
+}
+
+func TestParseStyleRule_Recovery(t *testing.T) {
+	tests := []struct {
+		name        string
+		badMember   string
+		errContains string
+	}{
+		{"unexpected token", "@invalid", "expected style property name or rule selector"},
+		{"missing declaration value", "FontColor:", "expected value after style declaration"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			input := "@startuml\n<style>\nroot {\n" + tc.badMember + "\nMargin: 10;\n}\n</style>\n@enduml"
+			diagram, err := NewParser(dialect.NewGoDialect()).Parse(input)
+			require.Error(t, err)
+			require.NotNil(t, diagram)
+			require.Len(t, diagram.Statements, 3)
+			block, ok := diagram.Statements[1].(*ast.StyleBlock)
+			require.True(t, ok)
+			require.Len(t, block.Statements, 1)
+			rule, ok := block.Statements[0].(*ast.StyleRule)
+			require.True(t, ok)
+			require.Len(t, rule.Statements, 2)
+			assertBadStyleStatement(t, input, rule.Statements[0], diagram.Diagnostics, tc.badMember, tc.errContains)
+
+			decl, ok := rule.Statements[1].(*ast.StyleDeclaration)
+			require.True(t, ok)
+			require.Equal(t, "Margin", decl.Property)
+			require.Equal(t, "10", decl.Value)
+		})
+	}
+}
+
+func assertBadStyleStatement(t *testing.T, input string, stmt ast.Statement, diagnostics ast.DiagnosticList, source, message string) {
+	t.Helper()
+	bad, ok := stmt.(*ast.BadStatement)
+	require.True(t, ok, "expected a BadStatement, got %T", stmt)
+	require.Len(t, diagnostics, 1)
+	require.Same(t, diagnostics[0], bad.Diagnostic)
+	require.Contains(t, bad.Diagnostic.Message, message)
+	span := bad.Span()
+	require.Equal(t, source, input[span.Start.Offset:span.End.Offset])
 }
 
 // -----------------------------------------------------------------------------
@@ -425,8 +244,8 @@ root {
     Margin: 10;
 }
 </style>`
-	p, _ := newDirectParser(input)
-	sb, _ := p.parseStyleBlock()
+	p, opening := newStyleParser(input)
+	sb, _ := p.parseStyleBlock(&opening, p)
 	require.NotNil(t, sb)
 	require.False(t, p.ast.HasErrors())
 	assertBlockClosed(t, sb)
@@ -461,8 +280,8 @@ class {
     LineThickness: 2;
 }
 </style>`
-	p, _ := newDirectParser(input)
-	sb, _ := p.parseStyleBlock()
+	p, opening := newStyleParser(input)
+	sb, _ := p.parseStyleBlock(&opening, p)
 	require.NotNil(t, sb)
 	require.False(t, p.ast.HasErrors())
 	assertBlockClosed(t, sb)
@@ -506,8 +325,8 @@ classDiagram {
     }
 }
 </style>`
-	p, _ := newDirectParser(input)
-	sb, _ := p.parseStyleBlock()
+	p, opening := newStyleParser(input)
+	sb, _ := p.parseStyleBlock(&opening, p)
 	require.NotNil(t, sb)
 	require.False(t, p.ast.HasErrors())
 	assertBlockClosed(t, sb)
@@ -545,8 +364,8 @@ root {
     FontName: Helvetica; ' inline comment
 }
 </style>`
-	p, _ := newDirectParser(input)
-	sb, _ := p.parseStyleBlock()
+	p, opening := newStyleParser(input)
+	sb, _ := p.parseStyleBlock(&opening, p)
 	require.NotNil(t, sb)
 	require.False(t, p.ast.HasErrors())
 	assertBlockClosed(t, sb)

@@ -16,7 +16,24 @@
           "Col": 24,
           "Offset": 24
         }
-      }
+      },
+      "TrailingTrivia": [
+        {
+          "Text": "' Trailing comment for diagram start",
+          "Span": {
+            "Start": {
+              "Line": 0,
+              "Col": 25,
+              "Offset": 25
+            },
+            "End": {
+              "Line": 0,
+              "Col": 61,
+              "Offset": 61
+            }
+          }
+        }
+      ]
     },
     {
       "Key": "separator",
@@ -34,21 +51,6 @@
         }
       },
       "LeadingTrivia": [
-        {
-          "Text": "' Trailing comment for diagram start",
-          "Span": {
-            "Start": {
-              "Line": 0,
-              "Col": 25,
-              "Offset": 25
-            },
-            "End": {
-              "Line": 0,
-              "Col": 61,
-              "Offset": 61
-            }
-          }
-        },
         {
           "Text": "' This is a single line comment attached as leading to 'set'",
           "Span": {
