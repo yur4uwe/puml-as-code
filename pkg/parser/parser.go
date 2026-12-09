@@ -41,23 +41,6 @@ func (p *Parser) WithTargetID(targetID string) *Parser {
 	return p
 }
 
-func (p *Parser) moveToDiagStart() error {
-	if p.isStartMarker() {
-		return nil
-	}
-	// find the target diagram start marker
-	for tok := p.stream.Emit(); tok.Type != tokenizer.EOF; tok = p.stream.Emit() {
-		if tok.Type != tokenizer.NEWLINE {
-			continue
-		}
-		if p.isStartMarker() {
-			return nil
-		}
-	}
-
-	return stream.ErrUnexpectedEOF
-}
-
 func (p *Parser) Parse(input string) (*ast.Diagram, error) {
 	if p.Dialect == nil {
 		return nil, errors.New("dialect not initialized")
@@ -129,7 +112,21 @@ func (p *Parser) Parse(input string) (*ast.Diagram, error) {
 			break
 		}
 
-		stmt := p.routeDiagramStatement(&l)
+		tok := l.Peek()
+		mark := p.mark(tok)
+		leadingTrivia := p.dumpTrivia()
+
+		stmt, err := p.parseDiagramStatement(&l)
+		if err != nil {
+			stmt = p.fallbackRoute(tok, stmt, err, mark, leadingTrivia, false)
+		} else if stmt != nil {
+			p.stream.EmitCommentToks()
+			stmt.SetMetadata(p.span(mark), leadingTrivia, p.dumpTrivia())
+		} else {
+			stmt = p.fallbackRoute(tok, nil, nil, mark, leadingTrivia, false)
+		}
+
+		// stmt := p.routeDiagramStatement(&l)
 		p.ast.Statements = append(p.ast.Statements, stmt)
 		if endBound, ok := stmt.(*ast.DiagramBound); ok && !endBound.IsStart {
 			if endBound.Type != startBound.Type {
@@ -142,9 +139,14 @@ func (p *Parser) Parse(input string) (*ast.Diagram, error) {
 	if p.TargetID == "" {
 		// Keep searching for the next diagram start marker
 		// User might not know about discarded blocks
-		err := p.moveToDiagStart()
-		if err == nil {
-			log.Printf("warning: discarded diagram block at %s and all following blocks\n", p.stream.PeekTokenAt(0).Span.Start)
+		for {
+			l := p.EmitNonEmptyLine()
+			if l.IsDiagramStart() {
+				log.Printf("warning: discarded diagram block at %s and all following blocks\n", l.Span)
+				break
+			} else if l.IsEmpty() {
+				break
+			}
 		}
 	}
 
@@ -274,14 +276,14 @@ func (p *Parser) parseDiagramStatement(l *Line) (ast.Statement, error) {
 		return parseSprite(*l, p)
 	}
 
-	if !p.IsBoundless && l.IsDiagramEnd() {
-		p.consumeLine(l)
-		return readEndBounds(l)
-	}
-
 	if l.AssertTypeSeq(tokenizer.LANGLE, tokenizer.IDENTIFIER, tokenizer.RANGLE) && l.PeekAt(1).Literal == "style" {
 		p.consumeLine(l)
 		return p.parseStyleBlock(l, p)
+	}
+
+	if !p.IsBoundless && l.IsDiagramEnd() {
+		p.consumeLine(l)
+		return readEndBounds(l)
 	}
 
 	// Unmigrated stream-based procedures: emit only the first token.

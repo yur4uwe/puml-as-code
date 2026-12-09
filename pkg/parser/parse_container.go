@@ -138,10 +138,19 @@ func (p *Parser) parseContainer(tok tokenizer.Token) (*ast.Container, error) {
 			break
 		}
 
-		stmt := p.routeContainerStatement(&line)
+		tok := p.stream.Emit()
+		mark := p.mark(tok)
+
+		stmt, err := p.parseStreamStatement(&line, tok, false)
 		if stmt != nil {
-			container.Statements = append(container.Statements, stmt)
+			p.stream.EmitCommentToks()
+			stmt.SetMetadata(p.span(mark), line.Leading, p.dumpTrivia())
+		} else {
+			stmt = p.fallbackRoute(tok, stmt, err, mark, line.Leading, true)
 		}
+
+		// stmt := p.routeContainerStatement(&line)
+		container.Statements = append(container.Statements, stmt)
 	}
 
 	if rbraceTok, ok := p.stream.TryConsumeType(tokenizer.RBRACE); ok {

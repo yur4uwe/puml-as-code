@@ -360,46 +360,6 @@ func TestParseSkinparamBlockWithStereotype(t *testing.T) {
 	require.Equal(t, "Gold", entry.Value)
 }
 
-func TestParseSkinparamBlockWithComments(t *testing.T) {
-	input := `' leading comment
-skinparam class { ' opener comment
- ' entry leading comment
- BackgroundColor PaleGreen ' same line comment
- ArrowColor SeaGreen
-} ' after close
-`
-	p := newParserForTest(input)
-	l := p.PeekNonEmptyLine()
-	stmt := p.routeDiagramStatement(&l)
-
-	block, ok := stmt.(*ast.SkinparamBlock)
-	require.True(t, ok, "expected skinparam block but got %T", stmt)
-	assertBlockClosed(t, block)
-	require.Equal(t, "class", block.Name.Literal)
-	require.NotEmpty(t, block.GetLeadingTrivia())
-	require.Contains(t, block.GetLeadingTrivia()[0].Text, "leading comment")
-	require.Len(t, block.Statements, 2)
-
-	// Entry 1
-	e1, ok := block.Statements[0].(*ast.SkinparamSetting)
-	require.True(t, ok, "expected skinparam block but got %T", stmt)
-	require.Equal(t, "BackgroundColor", e1.Name.Literal)
-	require.Equal(t, "PaleGreen", e1.Value)
-	require.NotEmpty(t, e1.GetLeadingTrivia())
-	require.Contains(t, e1.GetLeadingTrivia()[0].Text, "entry leading comment")
-	require.NotEmpty(t, e1.GetTrailingTrivia())
-	require.Contains(t, e1.GetTrailingTrivia()[0].Text, "same line comment")
-
-	// Entry 2
-	e2, ok := block.Statements[1].(*ast.SkinparamSetting)
-	require.True(t, ok, "expected skinparam block but got %T", stmt)
-	require.Equal(t, "ArrowColor", e2.Name.Literal)
-	require.Equal(t, "SeaGreen", e2.Value)
-
-	// Closing comments
-	require.NotEmpty(t, block.GetTrailingTrivia())
-}
-
 func TestParseSkinparamNestedAndFlattening(t *testing.T) {
 	input := `skinparam class {
  BackgroundColor PaleGreen

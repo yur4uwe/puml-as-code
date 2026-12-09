@@ -56,39 +56,3 @@ func (p *Parser) fallbackRoute(
 	p.ast.RecordDiagnostic(dgnst)
 	return badStmt
 }
-
-func (p *Parser) routeDiagramStatement(l *Line) ast.Statement {
-	tok := l.Peek()
-	mark := p.mark(tok)
-	leadingTrivia := p.dumpTrivia()
-
-	stmt, err := p.parseDiagramStatement(l)
-	if err != nil {
-		return p.fallbackRoute(tok, stmt, err, mark, leadingTrivia, false)
-	}
-	if stmt != nil {
-		p.stream.EmitCommentToks()
-		stmt.SetMetadata(p.span(mark), leadingTrivia, p.dumpTrivia())
-		return stmt
-	}
-
-	return p.fallbackRoute(tok, nil, nil, mark, leadingTrivia, false)
-}
-
-func (p *Parser) routeContainerStatement(l *Line) ast.Statement {
-	tok := p.stream.Emit()
-	mark := p.mark(tok)
-	leadingTrivia := p.dumpTrivia()
-
-	stmt, err := p.parseStreamStatement(l, tok, false)
-	if err != nil {
-		return p.fallbackRoute(tok, stmt, err, mark, leadingTrivia, true)
-	}
-	if stmt != nil {
-		p.stream.EmitCommentToks()
-		stmt.SetMetadata(p.span(mark), leadingTrivia, p.dumpTrivia())
-		return stmt
-	}
-
-	return p.fallbackRoute(tok, stmt, err, mark, leadingTrivia, true)
-}
