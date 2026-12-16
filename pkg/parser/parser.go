@@ -263,10 +263,11 @@ func (p *Parser) parseDiagramStatement(l *Line) (ast.Statement, error) {
 		}
 	case keyword.Set:
 		p.consumeLine(l)
-		cmd, sep, err := parseSetCommand(l)
-		if sep != "" {
-			if sep == "none" {
-				sep = ""
+		cmd, err := parseSetCommand(l)
+		if cmd != nil && cmd.Key == "separator" {
+			sep := ""
+			if cmd.Value != "none" {
+				sep = cmd.Value
 			}
 			p.stream.PackageSeparator = sep
 		}

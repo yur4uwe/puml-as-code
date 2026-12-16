@@ -48,7 +48,7 @@ func parseDiagDirection(l *Line) (*ast.DirectionCommand, error) {
 		return nil, NewParserError(dirTok, "unexpected direction for diagram orientation statement")
 	}
 
-	expectedSeq := [...]string{ "to", to, "direction" }
+	expectedSeq := [...]string{"to", to, "direction"}
 
 	for _, token := range expectedSeq {
 		if _, ok := l.TryConsumeIdent(token); ok {
@@ -334,28 +334,24 @@ func (p *Parser) parseScale() (*ast.ScaleCommand, error) {
 	return cmd, nil
 }
 
-func parseSetCommand(l *Line) (*ast.SetCommand, string, error) {
+func parseSetCommand(l *Line) (*ast.SetCommand, error) {
 	if _, ok := l.TryConsumeIdent("set"); !ok {
-		return nil, "", NewParserError(l.Peek(), "expected 'set' identifier")
+		return nil, NewParserError(l.Peek(), "expected 'set' identifier")
 	}
 	keyTok, ok := l.TryConsumeType(tokenizer.IDENTIFIER)
 	if !ok {
-		return nil, "", NewParserError(l.Peek(), "expected identifier after set")
+		return nil, NewParserError(l.Peek(), "expected identifier after set")
 	}
 	if l.Remaining() == 0 {
-		return nil, "", NewParserError(keyTok, "empty value for set command")
+		return nil, NewParserError(keyTok, "empty value for set command")
 	}
 
 	dirVal := l.StringifyRemaining()
-	sepVal := ""
-	if keyTok.Literal == "separator" {
-		sepVal = dirVal
-	}
 
 	return &ast.SetCommand{
 		Key:   keyTok.Literal,
 		Value: dirVal,
-	}, sepVal, nil
+	}, nil
 }
 
 func parseLayoutAlignmentToken(tok tokenizer.Token, blockKind ast.TextBlockKind) (horiz string, vert string, isAlign bool) {
