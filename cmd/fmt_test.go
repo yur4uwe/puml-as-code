@@ -22,30 +22,34 @@ func TestFmtStdinCLI(t *testing.T) {
 	require.NoError(t, err, "%s", output)
 	unformatted := "@startuml\nclass User {\n+id string\n}\n@enduml\n"
 	formatted := "@startuml\nclass User {\n  +id string\n}\n@enduml\n"
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "-"), []byte(unformatted), 0o644))
 	for _, tt := range []struct {
 		name, input, stdout, diagnostic string
 		status                          int
 		args                            []string
 	}{
-		{name: "format", input: unformatted, stdout: formatted, args: []string{"-"}},
-		{name: "idempotent", input: formatted, stdout: formatted, args: []string{"-"}},
-		{name: "empty", args: []string{"-"}},
-		{name: "bom, crlf and no final newline", input: "\ufeff" + strings.ReplaceAll(strings.TrimSuffix(unformatted, "\n"), "\n", "\r\n"), stdout: "\ufeff" + strings.ReplaceAll(strings.TrimSuffix(formatted, "\n"), "\n", "\r\n"), args: []string{"-"}},
-		{name: "valid utf8 across old sniff boundary", input: "@startuml\n'" + strings.Repeat("a", 500) + "é\n@enduml\n", stdout: "@startuml\n'" + strings.Repeat("a", 500) + "é\n@enduml\n", args: []string{"-"}},
-		{name: "syntax error", input: "@startuml\nclass User {\n@enduml\n", status: 2, diagnostic: "models/user.puml", args: []string{"-stdin-filepath", "models/user.puml", "-"}},
-		{name: "invalid utf8 after first 512 bytes", input: formatted + strings.Repeat(" ", 512) + "\xff", status: 2, diagnostic: "binary file", args: []string{"-"}},
-		{name: "extra diagram is not silently discarded", input: formatted + formatted, status: 2, diagnostic: "expected one diagram", args: []string{"-"}},
-		{name: "check clean", input: formatted, args: []string{"-check", "-"}},
-		{name: "check dirty", input: unformatted, status: 1, diagnostic: "is not formatted", args: []string{"-check", "-"}},
+		{name: "format", input: unformatted, stdout: formatted},
+		{name: "custom indent", input: unformatted, stdout: strings.Replace(formatted, "  +id", "\t+id", 1), args: []string{"-use-tabs"}},
+		{name: "idempotent", input: formatted, stdout: formatted},
+		{name: "empty"},
+		{name: "bom, crlf and no final newline", input: "\ufeff" + strings.ReplaceAll(strings.TrimSuffix(unformatted, "\n"), "\n", "\r\n"), stdout: "\ufeff" + strings.ReplaceAll(strings.TrimSuffix(formatted, "\n"), "\n", "\r\n")},
+		{name: "valid utf8 across old sniff boundary", input: "@startuml\n'" + strings.Repeat("a", 500) + "é\n@enduml\n", stdout: "@startuml\n'" + strings.Repeat("a", 500) + "é\n@enduml\n"},
+		{name: "syntax error", input: "@startuml\nclass User {\n@enduml\n", status: 2, diagnostic: "models/user.puml", args: []string{"-stdin-filepath", "models/user.puml"}},
+		{name: "invalid utf8 after first 512 bytes", input: formatted + strings.Repeat(" ", 512) + "\xff", status: 2, diagnostic: "binary file"},
+		{name: "extra diagram is not silently discarded", input: formatted + formatted, status: 2, diagnostic: "expected one diagram"},
+		{name: "check clean", input: formatted, args: []string{"-check"}},
+		{name: "check dirty", input: unformatted, status: 1, diagnostic: "is not formatted", args: []string{"-check"}},
 		{name: "check file error", status: 2, diagnostic: "cannot format file", args: []string{"-check", filepath.Join(t.TempDir(), "missing.puml")}},
-		{name: "size limit", input: strings.Repeat(" ", resolver.MaxFileSize), status: 2, diagnostic: "input size is too large", args: []string{"-"}},
-		{name: "mixed inputs", status: 2, diagnostic: "only input", args: []string{"file.puml", "-"}},
-		{name: "in-place stdin", status: 2, diagnostic: "-w cannot be used with stdin", args: []string{"-w", "-"}},
-		{name: "no implicit stdin", status: 2, diagnostic: "provide a file or -"},
+		{name: "size limit", input: strings.Repeat(" ", resolver.MaxFileSize), status: 2, diagnostic: "input size is too large"},
+		{name: "dash is a filename", stdout: formatted, args: []string{"-"}},
+		{name: "stdin filepath without stdin", status: 2, diagnostic: "-stdin-filepath cannot be used with input files", args: []string{"-stdin-filepath", "label.puml", "file.puml"}},
+		{name: "in-place stdin", status: 2, diagnostic: "-w cannot be used with stdin", args: []string{"-w"}},
 		{name: "help", diagnostic: "-stdin-filepath", args: []string{"-help"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cmd := exec.Command(bin, append([]string{"fmt"}, tt.args...)...)
+			cmd.Dir = dir
 			cmd.Stdin = strings.NewReader(tt.input) // os/exec connects this reader through a pipe.
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr

@@ -16,11 +16,10 @@ import (
 )
 
 type FmtCommand struct {
-	indentSize int
-	useTabs    bool
-	check      bool
-	write      bool
-	stdinPath  string
+	opts      formatter.FormatOptions
+	check     bool
+	write     bool
+	stdinPath string
 }
 
 var errNeedsFormatting = errors.New("input needs formatting")
@@ -40,25 +39,22 @@ var _ Command = (*FmtCommand)(nil)
 
 func (c *FmtCommand) Name() string     { return "fmt" }
 func (c *FmtCommand) Synopsis() string { return "Format PlantUML diagrams" }
-func (c *FmtCommand) Usage() string    { return "pac fmt [flags] <file... | ->" }
+func (c *FmtCommand) Usage() string    { return "pac fmt [flags] [file...]" }
 
 func (c *FmtCommand) Run(args []string) error {
-	return c.run(args, os.Stdin, os.Stdout, os.Stderr)
-}
-
-func (c *FmtCommand) run(args []string, in io.Reader, out, stderr io.Writer) error {
 	flagSet := flag.NewFlagSet(c.Name(), flag.ContinueOnError)
 	// main prints parse errors once; help is printed by Usage.
 	flagSet.SetOutput(io.Discard)
 	flagSet.Usage = func() {
-		fmt.Fprintln(stderr, "Usage:", c.Usage())
-		fmt.Fprintln(stderr, "Use - to read a diagram from stdin.")
-		flagSet.SetOutput(stderr)
+		fmt.Fprintln(os.Stderr, "Usage:", c.Usage())
+		fmt.Fprintln(os.Stderr, "With no files, read a diagram from stdin.")
+		flagSet.SetOutput(os.Stderr)
 		flagSet.PrintDefaults()
 		flagSet.SetOutput(io.Discard)
 	}
-	flagSet.IntVar(&c.indentSize, "indent-size", 2, "Spaces per indent")
-	flagSet.BoolVar(&c.useTabs, "use-tabs", false, "Indent with tabs")
+	defaults := formatter.DefaultFormatOptions()
+	flagSet.IntVar(&c.opts.IndentSize, "indent-size", defaults.IndentSize, "Spaces per indent")
+	flagSet.BoolVar(&c.opts.UseTabs, "use-tabs", defaults.UseTabs, "Indent with tabs")
 	flagSet.BoolVar(&c.write, "w", false, "Write result in-place")
 	flagSet.BoolVar(&c.check, "check", false, "Check formatting without modifying")
 	flagSet.StringVar(&c.stdinPath, "stdin-filepath", "", "Name used for diagnostics when reading stdin")
@@ -69,30 +65,15 @@ func (c *FmtCommand) run(args []string, in io.Reader, out, stderr io.Writer) err
 		}
 		return err
 	}
-	files := flagSet.Args()
-	if len(files) == 0 {
-		return fmt.Errorf("provide a file or - for stdin (see pac fmt -help)")
-	}
-	if c.indentSize < 0 {
+	if c.opts.IndentSize < 0 {
 		return fmt.Errorf("indent-size must be non-negative")
 	}
 	if c.write && c.check {
 		return fmt.Errorf("-w and -check cannot be combined")
 	}
 
-	opts := formatter.FormatOptions{
-		IndentSize:           c.indentSize,
-		UseTabs:              c.useTabs,
-		RequireSingleDiagram: true,
-	}
-
-	for _, file := range files {
-		if file != "-" {
-			continue
-		}
-		if len(files) != 1 {
-			return fmt.Errorf("- must be the only input")
-		}
+	files := flagSet.Args()
+	if len(files) == 0 {
 		if c.write {
 			return fmt.Errorf("-w cannot be used with stdin")
 		}
@@ -100,18 +81,23 @@ func (c *FmtCommand) run(args []string, in io.Reader, out, stderr io.Writer) err
 		if name == "" {
 			name = "<stdin>"
 		}
-		content, err := readFormatInput(in, name)
+		content, err := readFormatInput(os.Stdin, name)
 		if err != nil {
 			return fmt.Errorf("reading %s: %w", name, err)
 		}
-		return c.processInput(name, content, 0, out, opts)
+		return c.processInput(name, content, 0)
 	}
 	if c.stdinPath != "" {
-		return fmt.Errorf("-stdin-filepath requires - as the input")
+		return fmt.Errorf("-stdin-filepath cannot be used with input files")
 	}
 	var needsFormatting error
 	for _, file := range files {
-		if err := c.processFile(file, out, opts); errors.Is(err, errNeedsFormatting) {
+		content, info, err := validateAndReadFile(file, c.write)
+		if err != nil {
+			return fmt.Errorf("cannot format file: %w", err)
+		}
+		err = c.processInput(file, content, info.Mode().Perm())
+		if errors.Is(err, errNeedsFormatting) {
 			if needsFormatting == nil {
 				needsFormatting = err
 			}
@@ -122,19 +108,11 @@ func (c *FmtCommand) run(args []string, in io.Reader, out, stderr io.Writer) err
 	return needsFormatting
 }
 
-func (c *FmtCommand) processFile(file string, out io.Writer, opts formatter.FormatOptions) error {
-	content, info, err := validateAndReadFile(file, c.write)
-	if err != nil {
-		return fmt.Errorf("cannot format file: %w", err)
-	}
-	return c.processInput(file, content, info.Mode().Perm(), out, opts)
-}
-
-func (c *FmtCommand) processInput(name, content string, perm os.FileMode, out io.Writer, opts formatter.FormatOptions) error {
+func (c *FmtCommand) processInput(name, content string, perm os.FileMode) error {
 	src := strings.TrimPrefix(content, "\ufeff")
 	if src == "" {
 		if !c.check && !c.write {
-			_, err := io.WriteString(out, content)
+			_, err := io.WriteString(os.Stdout, content)
 			return err
 		}
 		return nil
@@ -142,7 +120,7 @@ func (c *FmtCommand) processInput(name, content string, perm os.FileMode, out io
 
 	// Format LF text and retain the original encoding and newline convention.
 	normalized := strings.ReplaceAll(src, "\r\n", "\n")
-	formatted, err := formatter.Format(normalized, opts)
+	formatted, err := formatter.Format(normalized, c.opts)
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
@@ -171,7 +149,7 @@ func (c *FmtCommand) processInput(name, content string, perm os.FileMode, out io
 		return nil
 	}
 
-	_, err = io.WriteString(out, formatted)
+	_, err = io.WriteString(os.Stdout, formatted)
 	return err
 }
 

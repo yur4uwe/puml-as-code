@@ -27,6 +27,7 @@ type formatterState struct {
 	packageSeparator string
 }
 
+// Format formats one diagram and rejects surrounding non-whitespace content.
 func Format(src string, opts ...FormatOptions) (string, error) {
 	var opt FormatOptions
 	if len(opts) == 0 {
@@ -35,12 +36,8 @@ func Format(src string, opts ...FormatOptions) (string, error) {
 		opt = opts[0]
 	}
 
-	p := parser.NewParser(dialect.LaxDialect{})
-	if opt.RequireSingleDiagram {
-		// Select the first block explicitly; the source check below reports
-		// extra content as an error instead of the parser logging a warning.
-		p.WithTargetID("0")
-	}
+	// Select explicitly so extra diagrams produce one error without a parser warning.
+	p := parser.NewParser(dialect.LaxDialect{}).WithTargetID("0")
 	tree, err := p.Parse(src)
 	if tree == nil {
 		return "", err
@@ -52,6 +49,16 @@ func Format(src string, opts ...FormatOptions) (string, error) {
 		}
 	}
 
+	first := tree.Statements[0].Span().Start.Offset
+	last := tree.Statements[len(tree.Statements)-1]
+	end := last.Span().End.Offset
+	for _, comment := range last.GetTrailingTrivia() {
+		end = max(end, comment.Span.End.Offset)
+	}
+	if strings.TrimSpace(src[:first]) != "" || strings.TrimSpace(src[end:]) != "" {
+		return "", errors.New("expected one diagram with no other content outside its bounds")
+	}
+
 	state := &formatterState{
 		source:  src,
 		buf:     strings.Builder{},
@@ -59,17 +66,6 @@ func Format(src string, opts ...FormatOptions) (string, error) {
 		useTabs: opt.UseTabs,
 
 		packageSeparator: ".",
-	}
-	if opt.RequireSingleDiagram {
-		first := tree.Statements[0].Span().Start.Offset
-		last := tree.Statements[len(tree.Statements)-1]
-		end := last.Span().End.Offset
-		for _, comment := range last.GetTrailingTrivia() {
-			end = max(end, comment.Span.End.Offset)
-		}
-		if strings.TrimSpace(src[:first]) != "" || strings.TrimSpace(src[end:]) != "" {
-			return "", errors.New("expected one diagram with no other content outside its bounds")
-		}
 	}
 
 	for _, node := range tree.Statements {

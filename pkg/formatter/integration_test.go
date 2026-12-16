@@ -12,6 +12,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestFormatRejectsExtraContent(t *testing.T) {
+	const diagram = "@startuml\nclass User\n@enduml\n"
+	for _, src := range []string{"before\n" + diagram, diagram + "after", diagram + diagram} {
+		formatted, err := Format(src)
+		require.ErrorContains(t, err, "expected one diagram")
+		require.Empty(t, formatted)
+	}
+}
+
 func TestIntegration_RoundTripAndIdempotence(t *testing.T) {
 	entries, err := testdata.TestFiles.ReadDir(".")
 	require.NoError(t, err, "failed to read embedded testdata directory")
