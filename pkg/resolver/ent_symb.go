@@ -34,11 +34,12 @@ func createImplicitEntity(ref ast.TargetRef, pkgPath []string) *EntitySymbol {
 func mergeEntities(target *ast.Entity, incoming *ast.Entity) *ast.Entity {
 	merge := &ast.Entity{
 		Kind:       target.Kind,
+		Visibility: target.Visibility,
 		Identifier: target.Identifier,
 		Alias:      target.Alias,
 		Stereotype: target.Stereotype,
 		Generic:    target.Generic,
-		Color:      target.Color,
+		Style:      target.Style,
 		Tags:       target.Tags,
 	}
 	merge.Members = append(target.Members, incoming.Members...)
@@ -50,14 +51,38 @@ func mergeEntities(target *ast.Entity, incoming *ast.Entity) *ast.Entity {
 
 	// Properties backfilling
 	// Unfortunately, puml overwrites the properties of the earlier declarations
+	if incoming.Visibility != ast.VisibilityUnknown {
+		merge.Visibility = incoming.Visibility
+	}
 	if incoming.Stereotype != nil {
 		merge.Stereotype = incoming.Stereotype
 	}
 	if incoming.Generic != "" {
 		merge.Generic = incoming.Generic
 	}
-	if incoming.Color != "" {
-		merge.Color = incoming.Color
+	if incoming.Style != nil {
+		if merge.Style == nil {
+			cloned := *incoming.Style
+			merge.Style = &cloned
+		} else {
+			cloned := *merge.Style
+			if incoming.Style.Background != nil {
+				cloned.Background = incoming.Style.Background
+			}
+			if incoming.Style.Header != nil {
+				cloned.Header = incoming.Style.Header
+			}
+			if incoming.Style.LineColor != nil {
+				cloned.LineColor = incoming.Style.LineColor
+			}
+			if incoming.Style.LineStyle != ast.LinePlain {
+				cloned.LineStyle = incoming.Style.LineStyle
+			}
+			if incoming.Style.TextColor != nil {
+				cloned.TextColor = incoming.Style.TextColor
+			}
+			merge.Style = &cloned
+		}
 	}
 	if !incoming.Alias.IsZero() {
 		merge.Alias = incoming.Alias

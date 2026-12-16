@@ -9,11 +9,12 @@ import (
 	"yur4uwe/pac/pkg/parser"
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/parser/dialect"
+	"yur4uwe/pac/pkg/stream"
 	"yur4uwe/pac/pkg/tokenizer"
 )
 
 type formatterState struct {
-	source   []rune
+	source   string
 	buf      strings.Builder
 	disabled bool
 	tabDepth int
@@ -33,6 +34,7 @@ func Format(src string, opts ...FormatOptions) (string, error) {
 	} else {
 		opt = opts[0]
 	}
+
 	p := parser.NewParser(dialect.LaxDialect{})
 	if opt.RequireSingleDiagram {
 		// Select the first block explicitly; the source check below reports
@@ -40,12 +42,18 @@ func Format(src string, opts ...FormatOptions) (string, error) {
 		p.WithTargetID("0")
 	}
 	tree, err := p.Parse(src)
-	if err != nil {
+	if tree == nil {
 		return "", err
+	}
+	// Preserve recoverable nodes, but don't invent missing closing markers.
+	for _, diag := range tree.Diagnostics {
+		if errors.Is(diag, ast.ErrUnclosedBlock) || errors.Is(diag, stream.ErrUnexpectedEOF) {
+			return "", diag
+		}
 	}
 
 	state := &formatterState{
-		source:  []rune(src),
+		source:  src,
 		buf:     strings.Builder{},
 		indent:  opt.IndentSize,
 		useTabs: opt.UseTabs,
@@ -59,7 +67,7 @@ func Format(src string, opts ...FormatOptions) (string, error) {
 		for _, comment := range last.GetTrailingTrivia() {
 			end = max(end, comment.Span.End.Offset)
 		}
-		if strings.TrimSpace(string(state.source[:first])) != "" || strings.TrimSpace(string(state.source[end:])) != "" {
+		if strings.TrimSpace(src[:first]) != "" || strings.TrimSpace(src[end:]) != "" {
 			return "", errors.New("expected one diagram with no other content outside its bounds")
 		}
 	}
@@ -107,6 +115,8 @@ func formatNode(s *formatterState, node ast.Node) {
 
 func (s *formatterState) formatMember(member ast.Member) {
 	switch mem := member.(type) {
+	case *ast.BadMember:
+		s.emitRawSpan(mem.NodeSpan)
 	case *ast.ClassSeparator:
 		printClassSeparator(s, mem)
 	case *ast.FieldDeclaration:
@@ -120,6 +130,8 @@ func (s *formatterState) formatMember(member ast.Member) {
 
 func (s *formatterState) formatStatement(stmt ast.Statement) {
 	switch st := stmt.(type) {
+	case *ast.BadStatement:
+		s.emitRawSpan(st.NodeSpan)
 	case *ast.DiagramBound:
 		printDiagramBound(s, st)
 	case *ast.TextBlock:
@@ -167,25 +179,18 @@ func (s *formatterState) formatStatement(stmt ast.Statement) {
 
 func (s *formatterState) emitRawSpan(span tokenizer.SourceSpan) {
 	// Find the previous newline to calculate original indent for relative indentation
-	var origIndent uint
+	prefix := s.source[:span.Start.Offset]
+	var origIndent int
 	isLeading := true
-	if span.Start.Offset > 0 {
-		for i := int(span.Start.Offset) - 1; i >= 0; i-- {
-			if s.source[i] == '\n' {
-				break
-			}
-			if !unicode.IsSpace(s.source[i]) {
-				// Find the actual indent for lines where the statement emitted with
-				// span is preceded by other statement
-				isLeading = false
-				origIndent = 0
-			} else {
-				origIndent++
-			}
+	for _, r := range prefix[strings.LastIndexByte(prefix, '\n')+1:] {
+		if !unicode.IsSpace(r) {
+			isLeading = false
+			break
 		}
+		origIndent++
 	}
 
-	inputSpan := s.source[span.Start.Offset : span.End.Offset+1]
+	inputSpan := s.source[span.Start.Offset:span.End.Offset]
 	var inputLines [][]rune
 	var localLineIndents []int
 	var currLine []rune
@@ -194,20 +199,24 @@ func (s *formatterState) emitRawSpan(span tokenizer.SourceSpan) {
 	// Collect lines stripped of leading spaces and
 	// line-wise indent depth for each line to reproduce correct indents
 	// for non-first lines
-	for i, r := range inputSpan {
+	for _, r := range inputSpan {
 		if len(currLine) == 0 && unicode.IsSpace(r) {
 			currLineIndent++
 			continue
 		}
 
-		if inputSpan[i] == '\n' || i == len(inputSpan)-1 {
+		if r == '\n' {
 			inputLines = append(inputLines, currLine)
-			localLineIndents = append(localLineIndents, currLineIndent-int(origIndent))
+			localLineIndents = append(localLineIndents, currLineIndent-origIndent)
 			currLineIndent = 0
 			currLine = nil
 		} else {
-			currLine = append(currLine, inputSpan[i])
+			currLine = append(currLine, r)
 		}
+	}
+	if len(currLine) > 0 {
+		inputLines = append(inputLines, currLine)
+		localLineIndents = append(localLineIndents, currLineIndent-origIndent)
 	}
 
 	for i, line := range inputLines {

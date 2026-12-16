@@ -65,8 +65,16 @@ func (p Pos) String() string {
 	return fmt.Sprintf("%d:%d", p.Line, p.Col)
 }
 
+func (p Pos) IsZero() bool {
+	return p == Pos{}
+}
+
 type SourceSpan struct {
 	Start, End Pos
+}
+
+func (s SourceSpan) IsZero() bool {
+	return s == SourceSpan{}
 }
 
 type Token struct {
@@ -130,16 +138,16 @@ func ResolveUnambiguousToken(l *Lexer) (Token, bool) {
 			Literal: "\n",
 			Span:    SourceSpan{Start: l.Pos()},
 		}
-		l.readChar()
+		l.advancePtr()
 		if l.ch == '\n' {
-			l.readChar()
+			l.advancePtr()
 			crlfTok.Span.End = l.Pos()
 			return crlfTok, true
 		}
 	}
 
 	if tt, ok := singleCharTokens[l.ch]; ok {
-		return l.consumeChar(tt, l.ch), true
+		return l.consumeChar(tt), true
 	}
 
 	start := l.Pos()
@@ -160,8 +168,7 @@ func ResolveUnambiguousToken(l *Lexer) (Token, bool) {
 			token.Type = COMMENT
 			token.Literal = l.readBlockComment()
 		} else {
-			token.Type = SLASH
-			token.Literal = string(l.readChar())
+			return l.consumeChar(SLASH), true
 		}
 	}
 
@@ -202,7 +209,7 @@ func ResolveAmbiguousToken(l *Lexer) Token {
 		return Token{Type: ILLEGAL, Literal: err.Error(), Span: span}
 	}
 
-	return l.consumeChar(ILLEGAL, l.ch)
+	return l.consumeChar(ILLEGAL)
 }
 
 func SpanEnclosing(first, last Token) SourceSpan {

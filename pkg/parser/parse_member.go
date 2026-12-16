@@ -7,31 +7,26 @@ import (
 )
 
 func (p *Parser) routeEntityMember(tok tokenizer.Token) ast.Member {
-	collector := &stream.TokenCollector{}
-	detach := p.stream.Attach(collector)
-	defer detach()
-
 	leadingTrivia := p.dumpTrivia()
 
-	memberMark := p.Mark(tok)
+	memberMark := p.mark(tok)
 	member, err := p.parseEntityMember()
 	if err == nil {
 		if member == nil {
 			return nil
 		}
-		detach()
 		p.stream.EmitCommentToks()
-		member.SetMetadata(p.Span(memberMark), leadingTrivia, p.dumpTrivia())
+		member.SetMetadata(p.span(memberMark), leadingTrivia, p.dumpTrivia())
 		return member
 	}
 
 	p.syncToLineOrBlockEnd()
-	if collector.Len() == 0 && !p.stream.AssertType(tokenizer.EOF) && !p.isEndMarker() && !p.stream.AssertType(tokenizer.RBRACE) {
-		p.stream.Emit()
+	if !p.stream.AssertType(tokenizer.EOF) && !p.isEndMarker() && !p.stream.AssertType(tokenizer.RBRACE) {
+		if p.stream.LastSemanticToken().Span.End.Offset < tok.Span.End.Offset {
+			p.stream.Emit()
+		}
 	}
-	detach()
-	badToks := collector.Tokens()
-	span := p.Span(memberMark)
+	span := p.span(memberMark)
 
 	diagst := &ast.Diagnostic{
 		ID:      len(p.ast.Diagnostics),
@@ -43,7 +38,6 @@ func (p *Parser) routeEntityMember(tok tokenizer.Token) ast.Member {
 	p.stream.EmitCommentToks()
 	badMember := &ast.BadMember{
 		Diagnostic: diagst,
-		Tokens:     badToks,
 		BaseNode: ast.BaseNode{
 			NodeSpan:       span,
 			LeadingTrivia:  leadingTrivia,
@@ -86,7 +80,7 @@ func (p *Parser) parseEntityMember() (ast.Member, error) {
 		// It shouldn't arrive here, but just in case
 		return nil, nil
 	case tokenizer.DASH, tokenizer.TILDE, tokenizer.HASH, tokenizer.PLUS:
-		vis = p.mapTokenToVisibility(tok.Type)
+		vis = mapTokenToVisibility(tok.Type)
 	case tokenizer.IDENTIFIER:
 		// simply to not error out
 	case tokenizer.NEWLINE:
@@ -160,7 +154,7 @@ outer:
 		switch tok.Type {
 		case tokenizer.HASH, tokenizer.PLUS, tokenizer.DASH, tokenizer.TILDE:
 			if canEncounterVisibility {
-				vis = p.mapTokenToVisibility(tok.Type)
+				vis = mapTokenToVisibility(tok.Type)
 				canEncounterVisibility = false
 				continue
 			}
@@ -210,10 +204,7 @@ func (p *Parser) parseInlineMember(firstTok tokenizer.Token) (ast.Statement, err
 
 	if _, ok := p.stream.TryConsumeType(tokenizer.COLON); !ok {
 		nextTok := p.stream.PeekTokenAt(0)
-		err := NewParserError(nextTok, "Expected ':' after entity identifier for inline member declaration")
-		p.ast.RecordError(
-			err, nextTok.Span, im,
-		)
+		p.recordError(nextTok, im, "Expected ':' after entity identifier for inline member declaration")
 		p.syncToLineEnd()
 		return im, nil
 	}
@@ -224,7 +215,7 @@ func (p *Parser) parseInlineMember(firstTok tokenizer.Token) (ast.Statement, err
 	switch entryTok.Type {
 	case tokenizer.DASH, tokenizer.TILDE, tokenizer.HASH, tokenizer.PLUS:
 		p.stream.Emit()
-		vis = p.mapTokenToVisibility(entryTok.Type)
+		vis = mapTokenToVisibility(entryTok.Type)
 	case tokenizer.LBRACE:
 		m, err := p.tryReadModifier()
 		if err == nil {
@@ -235,17 +226,17 @@ func (p *Parser) parseInlineMember(firstTok tokenizer.Token) (ast.Statement, err
 	case tokenizer.IDENTIFIER:
 		p.stream.Emit()
 	}
-	memberMark := p.Mark(entryTok)
+	memberMark := p.mark(entryTok)
 	member, err := p.parseFieldOrMethod(mod, vis, entryTok)
 	if err != nil {
 		p.ast.RecordError(
-			err, p.Span(memberMark), im,
+			err, p.span(memberMark), im,
 		)
 		p.syncToLineEnd()
 		return im, nil
 	}
 	p.stream.EmitCommentToks()
-	member.SetMetadata(p.Span(memberMark), p.dumpTrivia(), p.dumpTrivia())
+	member.SetMetadata(p.span(memberMark), p.dumpTrivia(), p.dumpTrivia())
 	im.Member = member
 
 	return im, nil

@@ -3,7 +3,6 @@ package parser
 import (
 	"errors"
 	"fmt"
-	"strings"
 
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/stream"
@@ -25,14 +24,14 @@ func (p *Parser) tryParseStereotype() (*ast.Stereotype, tokenizer.SourceSpan, er
 		return nil, tokenizer.SourceSpan{}, stream.ErrStartMarkerNotFound
 	}
 
-	mark := p.Mark(p.stream.PeekTokenAt(0))
+	mark := p.mark(p.stream.PeekTokenAt(0))
 
 	start := []tokenizer.TokenType{tokenizer.LANGLE, tokenizer.LANGLE}
 	end := []tokenizer.TokenType{tokenizer.RANGLE, tokenizer.RANGLE}
 
 	toks, span, err := p.stream.ReadTokensBetween(start, end, tokenizer.LBRACE)
 	if err != nil {
-		return nil, p.Span(mark), err
+		return nil, p.span(mark), err
 	}
 
 	stereo := &ast.Stereotype{
@@ -96,7 +95,7 @@ func (p *Parser) tryParseStereotype() (*ast.Stereotype, tokenizer.SourceSpan, er
 		return stereo, span, nil
 	}
 
-	color, err := parseColor(spotToks[2:])
+	color, err := parseStereotypeSpotColor(spotToks[2:])
 	if err != nil {
 		return nil, span, WrapParserError(spotToks[2], err)
 	}
@@ -112,16 +111,70 @@ func (p *Parser) tryParseStereotype() (*ast.Stereotype, tokenizer.SourceSpan, er
 	return spotStereo, span, nil
 }
 
-func parseColor(toks []tokenizer.Token) (string, error) {
+func parseStereotypeSpotColor(toks []tokenizer.Token) (*ast.ColorRef, error) {
 	if len(toks) == 0 {
-		return "", errors.New("expected color, received no tokens")
+		return nil, errors.New("expected color, received no tokens")
 	}
 
-	var sb strings.Builder
-	for _, tok := range toks {
-		sb.WriteString(tok.Literal)
+	first := toks[0]
+	switch first.Type {
+	case tokenizer.IDENTIFIER, tokenizer.NUMBER:
+		if len(toks) > 1 {
+			return nil, fmt.Errorf("unexpected token after color: %s", toks[1].Literal)
+		}
+		return &ast.ColorRef{
+			Literal:   first.Literal,
+			ColorSpan: first.Span,
+		}, nil
+	case tokenizer.HASH:
+		if len(toks) < 2 {
+			return nil, errors.New("expected color after '#")
+		} else if len(toks) > 2 {
+			return nil, fmt.Errorf("unexpected token after color: %s", toks[2].Literal)
+		}
+		second := toks[1]
+		if second.Type != tokenizer.IDENTIFIER && second.Type != tokenizer.NUMBER {
+			return nil, fmt.Errorf("unexpected token after '#' for stereotype spot color: %s(%s)", second.Type, second.Literal)
+		}
+		fullSpan := tokenizer.SpanEnclosing(first, second)
+		return &ast.ColorRef{
+			Literal:   second.Literal,
+			ColorSpan: fullSpan,
+		}, nil
+	default:
+		return nil, fmt.Errorf("unexpected token in spot syntax: %s(%s)", first.Type, first.Literal)
 	}
-	return sb.String(), nil
+}
+
+func parseLineStyle(tok tokenizer.Token) (ast.LineStyle, error) {
+	ls, err := ast.LineStyleString(tok.Literal)
+	if err != nil {
+		return ast.LinePlain, fmt.Errorf("unexpected line style: %s, expected any of: dotted, dashed, bold", tok.Literal)
+	}
+	return ls, nil
+}
+
+func (p *Parser) parseColorExpr(tok tokenizer.Token) (ast.ColorExpr, error) {
+	if tok.Type != tokenizer.IDENTIFIER && tok.Type != tokenizer.NUMBER {
+		return nil, fmt.Errorf("unexpected token describing target color: %s(%s)", tok.Type, tok.Literal)
+	}
+
+	startCol := ast.FromToken(tok)
+	if !p.stream.AssertAnyType(tokenizer.SLASH, tokenizer.BACKSLASH, tokenizer.PIPE, tokenizer.DASH) {
+		return startCol, nil
+	}
+
+	gradType := ast.FromTokType(p.stream.Emit().Type)
+	endTok := p.stream.PeekTokenAt(0)
+	if endTok.Type != tokenizer.IDENTIFIER && endTok.Type != tokenizer.NUMBER {
+		return nil, fmt.Errorf("unexpected token describing target gradient end color: %s(%s)", endTok.Type, endTok.Literal)
+	}
+
+	return &ast.GradientColor{
+		Start:     startCol,
+		End:       ast.FromToken(p.stream.Emit()),
+		Direction: gradType,
+	}, nil
 }
 
 func (p *Parser) tryReadGeneric() (string, tokenizer.SourceSpan, error) {
@@ -227,20 +280,20 @@ func (p *Parser) tryReadTags() ([]string, tokenizer.SourceSpan, error) {
 	return tags, tokenizer.SourceSpan{}, nil
 }
 
-type Mark struct {
+type mark struct {
 	start tokenizer.Token
 }
 
-func (p *Parser) Mark(tok tokenizer.Token) Mark {
-	return Mark{
+func (p *Parser) mark(tok tokenizer.Token) mark {
+	return mark{
 		start: tok,
 	}
 }
 
-func (p *Parser) Span(m Mark) tokenizer.SourceSpan {
+func (p *Parser) span(m mark) tokenizer.SourceSpan {
 	return tokenizer.SpanEnclosing(m.start, p.stream.LastSemanticToken())
 }
 
-func (p *Parser) SpanTo(m Mark, endTok tokenizer.Token) tokenizer.SourceSpan {
+func (p *Parser) spanTo(m mark, endTok tokenizer.Token) tokenizer.SourceSpan {
 	return tokenizer.SpanEnclosing(m.start, endTok)
 }

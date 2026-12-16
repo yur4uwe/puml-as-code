@@ -34,12 +34,15 @@ type Relationship struct {
 
 	// Arrow itself
 	ArrowSpan      tokenizer.SourceSpan
-	Body           rune // '-', '.'
+	ArrowStyle     *ArrowStyle `json:",omitempty"`
+	Body           rune        // '-', '.'
 	BodyCount      int
 	LArrow, RArrow rune `json:",omitempty"`
 	// Special case for left/righ arrow rune of relationship:
 	// if the arrow is like '--|>', the '|' is used to distinguish it from '-->'
 	// which would have end = '>'
+
+	Style *RelationshipStyle `json:",omitempty"`
 
 	Label string   `json:",omitempty"`
 	Attrs []string `json:",omitempty"`

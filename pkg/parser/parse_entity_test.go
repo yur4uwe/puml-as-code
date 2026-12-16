@@ -15,6 +15,27 @@ import (
 
 type expectedBlockState byte
 
+func TestParseEntityVisibility(t *testing.T) {
+	diagram, err := NewParser(dialect.LaxDialect{}).Parse(`@startuml
++class Public
+-class "Private"
+package domain {
+  #class Protected
+  ~abstract class Internal
+}
+Public --> Private
+@enduml
+`)
+	require.NoError(t, err)
+	require.Equal(t, ast.VisibilityPublic, diagram.Statements[1].(*ast.Entity).Visibility)
+	require.Equal(t, ast.VisibilityPrivate, diagram.Statements[2].(*ast.Entity).Visibility)
+	children := diagram.Statements[3].(*ast.Container).Statements
+	require.Equal(t, ast.VisibilityProtected, children[0].(*ast.Entity).Visibility)
+	require.Equal(t, ast.VisibilityPackage, children[1].(*ast.Entity).Visibility)
+	require.Equal(t, ast.EntityAbstractClass, children[1].(*ast.Entity).Kind)
+	require.IsType(t, &ast.Relationship{}, diagram.Statements[4])
+}
+
 const (
 	expectNoBlock expectedBlockState = iota
 	expectBlockClosed
@@ -75,7 +96,7 @@ func TestParseEntity(t *testing.T) {
 			want: &ast.Entity{
 				Identifier: identRef("MyClass"),
 				Kind:       ast.EntityClass,
-				Color:      "#FF0000",
+				Style:      simpleEntStyle("FF0000"),
 			},
 		},
 		{
@@ -98,7 +119,7 @@ func TestParseEntity(t *testing.T) {
 				Kind:       ast.EntityClass,
 				Generic:    "T",
 				Stereotype: tokStereo("Database"),
-				Color:      "#FF0000",
+				Style:      simpleEntStyle("FF0000"),
 			},
 		},
 		{
@@ -179,7 +200,8 @@ func TestParseEntity(t *testing.T) {
 			tok := p.stream.Emit()
 			require.Equal(t, tc.kwType, keyword.Classify(tok.Literal))
 
-			got := p.parseEntity(tok)
+			got, err := p.parseEntity(tok)
+			require.NoError(t, err)
 			require.NotNil(t, got)
 
 			switch tc.bs {
@@ -213,15 +235,12 @@ func TestParseEntity_Errors(t *testing.T) {
 					Severity: ast.SeverityError,
 					Msg:      "entity name already set",
 					Span: tokenizer.SourceSpan{
-						Start: tokenizer.Pos{Line: 0, Col: 18, Offset: 17},
-						End:   tokenizer.Pos{Line: 0, Col: 20, Offset: 19},
+						Start: tokenizer.Pos{Line: 0, Col: 17, Offset: 17},
+						End:   tokenizer.Pos{Line: 0, Col: 18, Offset: 19},
 					},
 				},
 			},
-			want: &ast.Entity{
-				Identifier: identRef("MyClass"),
-				Kind:       ast.EntityClass,
-			},
+			want: nil,
 		},
 		{
 			name:  "invalid alias",
@@ -232,15 +251,12 @@ func TestParseEntity_Errors(t *testing.T) {
 					Severity: ast.SeverityError,
 					Msg:      "expected token for entity identifier or alias",
 					Span: tokenizer.SourceSpan{
-						Start: tokenizer.Pos{Line: 0, Col: 17, Offset: 16},
-						End:   tokenizer.Pos{Line: 0, Col: 17, Offset: 16},
+						Start: tokenizer.Pos{Line: 0, Col: 15, Offset: 16},
+						End:   tokenizer.Pos{Line: 0, Col: 15, Offset: 16},
 					},
 				},
 			},
-			want: &ast.Entity{
-				Identifier: identRef("MyClass"),
-				Kind:       ast.EntityClass,
-			},
+			want: nil,
 		},
 		{
 			name:  "unclosed stereotype",
@@ -251,15 +267,12 @@ func TestParseEntity_Errors(t *testing.T) {
 					Severity: ast.SeverityError,
 					Msg:      "unexpected EOF",
 					Span: tokenizer.SourceSpan{
-						Start: tokenizer.Pos{Line: 0, Col: 15, Offset: 14},
-						End:   tokenizer.Pos{Line: 0, Col: 23, Offset: 22},
+						Start: tokenizer.Pos{Line: 0, Col: 14, Offset: 14},
+						End:   tokenizer.Pos{Line: 0, Col: 21, Offset: 22},
 					},
 				},
 			},
-			want: &ast.Entity{
-				Identifier: identRef("MyClass"),
-				Kind:       ast.EntityClass,
-			},
+			want: nil,
 		},
 		{
 			name:  "unclosed stereotype with generic already set",
@@ -270,16 +283,12 @@ func TestParseEntity_Errors(t *testing.T) {
 					Severity: ast.SeverityError,
 					Msg:      "unexpected EOF",
 					Span: tokenizer.SourceSpan{
-						Start: tokenizer.Pos{Line: 0, Col: 18, Offset: 17},
-						End:   tokenizer.Pos{Line: 0, Col: 26, Offset: 25},
+						Start: tokenizer.Pos{Line: 0, Col: 17, Offset: 17},
+						End:   tokenizer.Pos{Line: 0, Col: 24, Offset: 25},
 					},
 				},
 			},
-			want: &ast.Entity{
-				Identifier: identRef("MyClass"),
-				Kind:       ast.EntityClass,
-				Generic:    "T",
-			},
+			want: nil,
 		},
 		{
 			name:  "unclosed body",
@@ -290,8 +299,8 @@ func TestParseEntity_Errors(t *testing.T) {
 					Severity: ast.SeverityError,
 					Msg:      "unclosed class: expected }",
 					Span: tokenizer.SourceSpan{
-						Start: tokenizer.Pos{Line: 0, Col: 15, Offset: 14},
-						End:   tokenizer.Pos{Line: 0, Col: 16, Offset: 15},
+						Start: tokenizer.Pos{Line: 0, Col: 14, Offset: 14},
+						End:   tokenizer.Pos{Line: 0, Col: 14, Offset: 15},
 					},
 				},
 			},
@@ -309,8 +318,8 @@ func TestParseEntity_Errors(t *testing.T) {
 					Severity: ast.SeverityError,
 					Msg:      "unclosed class: expected }",
 					Span: tokenizer.SourceSpan{
-						Start: tokenizer.Pos{Line: 0, Col: 15, Offset: 14},
-						End:   tokenizer.Pos{Line: 1, Col: 0, Offset: 15},
+						Start: tokenizer.Pos{Line: 0, Col: 14, Offset: 14},
+						End:   tokenizer.Pos{Line: 0, Col: 15, Offset: 15},
 					},
 				},
 			},
@@ -340,7 +349,13 @@ func TestParseEntity_Errors(t *testing.T) {
 			tok := p.stream.Emit()
 			require.Equal(t, keyword.Class, keyword.Classify(tok.Literal))
 
-			got := p.parseEntity(tok)
+			got, err := p.parseEntity(tok)
+			if tc.want == nil {
+				require.Error(t, err)
+				require.Nil(t, got)
+				return
+			}
+			require.NoError(t, err)
 			require.NotNil(t, got)
 
 			switch tc.bs {
@@ -574,7 +589,12 @@ func TestParseEntity_Recovery(t *testing.T) {
 			tok := p.stream.Emit()
 			require.Equal(t, keyword.Class, keyword.Classify(tok.Literal))
 
-			got := p.parseEntity(tok)
+			got, err := p.parseEntity(tok)
+			if err != nil {
+				require.Nil(t, got)
+				return
+			}
+			require.NoError(t, err)
 			require.NotNil(t, got)
 			require.True(t, p.ast.HasErrors(), "expected parser to record diagnostics on bad syntax")
 
@@ -600,7 +620,8 @@ func TestParseEntity_Recovery(t *testing.T) {
 				p.stream.Emit()
 				nextTok := p.stream.Emit()
 				require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
-				nextEnt := p.parseEntity(nextTok)
+				nextEnt, err := p.parseEntity(nextTok)
+				require.NoError(t, err)
 				require.NotNil(t, nextEnt)
 				require.Equal(t, "NextClass", nextEnt.Identifier.EntityName())
 			}
@@ -1030,7 +1051,8 @@ func TestParseInlineMember_Recovery(t *testing.T) {
 			ast:     &ast.Diagram{},
 		}
 		tok := p.stream.Emit()
-		cont := p.parseContainer(tok)
+		cont, err := p.parseContainer(tok)
+		require.NoError(t, err)
 
 		require.NotNil(t, cont)
 		require.True(t, p.ast.HasErrors(), "expected parser to record diagnostics on bad syntax in container")
@@ -1080,7 +1102,8 @@ func TestParseInlineMember_Recovery(t *testing.T) {
 		p.stream.Emit()
 		nextTok := p.stream.Emit()
 		require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
-		nextEnt := p.parseEntity(nextTok)
+		nextEnt, err := p.parseEntity(nextTok)
+		require.NoError(t, err)
 		require.NotNil(t, nextEnt)
 		require.Equal(t, "Order", nextEnt.Identifier.EntityName())
 	})
@@ -1113,7 +1136,8 @@ func TestParseInlineMember_Recovery(t *testing.T) {
 		p.stream.Emit()
 		nextTok := p.stream.Emit()
 		require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
-		nextEnt := p.parseEntity(nextTok)
+		nextEnt, err := p.parseEntity(nextTok)
+		require.NoError(t, err)
 		require.NotNil(t, nextEnt)
 		require.Equal(t, "Server", nextEnt.Identifier.EntityName())
 	})
@@ -1160,10 +1184,72 @@ func TestParseEntityAndContainerTags(t *testing.T) {
 				ast:     &ast.Diagram{},
 			}
 			tok := p.stream.Emit()
-			got := p.parseEntity(tok)
+			got, err := p.parseEntity(tok)
+			require.NoError(t, err)
 			require.NotNil(t, got)
 			testutil.SemanticEqual(t, tc.wantStereo, got.Stereotype)
 			require.Equal(t, tc.wantTags, got.Tags)
+		})
+	}
+}
+
+func TestEntityStyle_Span(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		wantSpan string
+	}{
+		{
+			name:     "simple background color",
+			input:    "class Foo #red\n",
+			wantSpan: "#red",
+		},
+		{
+			name:     "gradient background color",
+			input:    "class Foo #red/blue\n",
+			wantSpan: "#red/blue",
+		},
+		{
+			name:     "key-val target styles",
+			input:    "class Foo #back:red;header:blue;line:green;text:yellow\n",
+			wantSpan: "#back:red;header:blue;line:green;text:yellow",
+		},
+		{
+			name:     "line style dotted",
+			input:    "class Foo #line.dotted;text:blue\n",
+			wantSpan: "#line.dotted;text:blue",
+		},
+		{
+			name:     "composite trailing line color",
+			input:    "class Foo #red ##blue\n",
+			wantSpan: "#red ##blue",
+		},
+		{
+			name:     "composite trailing line style and color",
+			input:    "class Foo #red ##[dashed]blue\n",
+			wantSpan: "#red ##[dashed]blue",
+		},
+		{
+			name:     "standalone double hash style",
+			input:    "class Foo ##[bold]green\n",
+			wantSpan: "##[bold]green",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := Parser{
+				stream:  stream.NewTokenStream(tc.input),
+				Dialect: dialect.NewGoDialect(),
+				ast:     &ast.Diagram{},
+			}
+			tok := p.stream.Emit()
+			got, err := p.parseEntity(tok)
+			require.NoError(t, err)
+			require.NotNil(t, got)
+			require.NotNil(t, got.Style)
+			gotSpan := tc.input[got.Style.Span.Start.Offset:got.Style.Span.End.Offset]
+			require.Equal(t, tc.wantSpan, gotSpan)
 		})
 	}
 }

@@ -7,30 +7,14 @@ import (
 	"yur4uwe/pac/pkg/tokenizer"
 )
 
-func (p *Parser) parseDirective(tok1 tokenizer.Token) ast.Statement {
+func (p *Parser) parseDirective(tok1 tokenizer.Token) (ast.Statement, error) {
 	directiveNameTok, ok := p.stream.TryConsumeType(tokenizer.IDENTIFIER)
 	if !ok {
-		err := NewParserError(p.stream.PeekTokenAt(0), "Expected directive name")
-		p.ast.RecordError(err, tok1.Span, nil)
-		p.syncToLineEnd()
-		return &ast.UnhandledStatement{
-			Raw: tok1.Literal,
-			BaseNode: ast.BaseNode{
-				LeadingTrivia: p.dumpTrivia(),
-			},
-		}
+		return nil, NewParserError(p.stream.PeekTokenAt(0), "Expected directive name")
 	}
 
 	if directiveNameTok.Span.Start.Offset != tok1.Span.Start.Offset+1 {
-		err := NewParserError(directiveNameTok, "Expected directive name right after !")
-		p.ast.RecordError(err, directiveNameTok.Span, nil)
-		p.syncToLineEnd()
-		return &ast.UnhandledStatement{
-			Raw: p.stream.SliceInput(tok1.Span.Start.Offset, directiveNameTok.Span.End.Offset),
-			BaseNode: ast.BaseNode{
-				LeadingTrivia: p.dumpTrivia(),
-			},
-		}
+		return nil, NewParserError(directiveNameTok, "Expected directive name right after !")
 	}
 
 	if strings.HasPrefix(directiveNameTok.Literal, "include") {
@@ -39,7 +23,7 @@ func (p *Parser) parseDirective(tok1 tokenizer.Token) ast.Statement {
 	return p.parseUnhandledDirective(tok1, directiveNameTok)
 }
 
-func (p *Parser) parseIncludeDirective(tok tokenizer.Token) *ast.IncludeDirective {
+func (p *Parser) parseIncludeDirective(tok tokenizer.Token) (*ast.IncludeDirective, error) {
 	var kind ast.IncludeKind
 	switch tok.Literal {
 	case "include_many":
@@ -47,9 +31,7 @@ func (p *Parser) parseIncludeDirective(tok tokenizer.Token) *ast.IncludeDirectiv
 	case "include_once", "include":
 		kind = ast.IncludeOnce
 	default:
-		kind = ast.IncludeOnce
-		err := NewParserError(tok, "Unknown include directive")
-		p.ast.RecordError(err, tok.Span, nil)
+		return nil, NewParserError(tok, "Unknown include directive")
 	}
 
 	dir := &ast.IncludeDirective{
@@ -67,5 +49,5 @@ func (p *Parser) parseIncludeDirective(tok tokenizer.Token) *ast.IncludeDirectiv
 		}
 	}
 
-	return dir
+	return dir, nil
 }

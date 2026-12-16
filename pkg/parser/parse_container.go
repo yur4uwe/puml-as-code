@@ -2,18 +2,107 @@ package parser
 
 import (
 	"errors"
+	"fmt"
 	"log"
 
 	"yur4uwe/pac/pkg/parser/ast"
-	"yur4uwe/pac/pkg/tokenizer/keyword"
 	"yur4uwe/pac/pkg/stream"
 	"yur4uwe/pac/pkg/tokenizer"
+	"yur4uwe/pac/pkg/tokenizer/keyword"
 )
 
-func (p *Parser) parseContainer(tok tokenizer.Token) *ast.Container {
+func (p *Parser) parseContainerStyle() (*ast.ContainerStyle, tokenizer.SourceSpan, error) {
+	cntStyle := &ast.ContainerStyle{}
+
+	tokenAfterHash := p.stream.PeekTokenAt(0)
+	if !p.stream.AssertAnyType(tokenizer.IDENTIFIER, tokenizer.NUMBER) {
+		return cntStyle, tokenAfterHash.Span, fmt.Errorf("unexpected token in style declaration: %s(%s)", tokenAfterHash.Type, tokenAfterHash.Literal)
+	}
+
+	// --- First item: may be a bare color (only valid here) ---
+	switch p.stream.PeekTokenAt(0).Literal {
+	case "back", "line", "text":
+	default:
+		tok := p.stream.Emit()
+		bg, err := p.parseColorExpr(tok)
+		if err != nil {
+			return cntStyle, p.stream.LastSemanticToken().Span, err
+		}
+		cntStyle.Background = bg
+
+		if _, ok := p.stream.TryConsumeType(tokenizer.SEMICOLON); !ok {
+			return cntStyle, tokenizer.SourceSpan{}, nil
+		}
+	}
+
+	// --- Remaining items: strictly target:color pairs ---
+	for {
+		tok, ok := p.stream.TryConsumeType(tokenizer.IDENTIFIER)
+		if !ok {
+			return cntStyle, tok.Span, fmt.Errorf("unexpected token describing container colorable target: %s(%s)", tok.Type, tok.Literal)
+		}
+
+		targetKind := ""
+		switch tok.Literal {
+		case "line":
+			targetKind = tok.Literal
+			if _, ok = p.stream.TryConsumeType(tokenizer.DOT); !ok {
+				break // no dot — fall through to colon:color
+			}
+
+			lineStyleTok, ok := p.stream.TryConsumeType(tokenizer.IDENTIFIER)
+			if !ok {
+				return cntStyle, lineStyleTok.Span, fmt.Errorf("unexpected token describing line style: %s(%s)", lineStyleTok.Type, lineStyleTok.Literal)
+			}
+
+			ls, err := parseLineStyle(lineStyleTok)
+			if err != nil {
+				return cntStyle, lineStyleTok.Span, err
+			}
+			cntStyle.LineStyle = ls
+
+			if _, ok := p.stream.TryConsumeType(tokenizer.SEMICOLON); ok {
+				continue
+			}
+			// no semicolon — fall through to parse optional :color
+		case "back", "text":
+			targetKind = tok.Literal
+		default:
+			return cntStyle, tok.Span, fmt.Errorf("unexpected value for color target specifier: %s", tok.Literal)
+		}
+
+		if _, ok := p.stream.TryConsumeType(tokenizer.COLON); !ok {
+			peekTok := p.stream.PeekTokenAt(0)
+			return cntStyle, peekTok.Span, errors.New("missing colon after specified color target")
+		}
+
+		colorTok := p.stream.Emit()
+		expr, err := p.parseColorExpr(colorTok)
+		if err != nil {
+			return cntStyle, p.stream.LastSemanticToken().Span, err
+		}
+
+		switch targetKind {
+		case "text":
+			cntStyle.TextColor = expr
+		case "line":
+			cntStyle.LineColor = expr
+		case "back":
+			cntStyle.Background = expr
+		}
+
+		if _, ok := p.stream.TryConsumeType(tokenizer.SEMICOLON); !ok {
+			break
+		}
+	}
+
+	return cntStyle, tokenizer.SourceSpan{}, nil
+}
+
+func (p *Parser) parseContainer(tok tokenizer.Token) (*ast.Container, error) {
 	containerClass := keyword.Classify(tok.Literal)
 	container := &ast.Container{
-		Kind: p.mapKeywordToContainerKind(containerClass),
+		Kind: mapKeywordToContainerKind(containerClass),
 	}
 
 	// Handle container name, alias, stereotype, color
@@ -24,15 +113,14 @@ func (p *Parser) parseContainer(tok tokenizer.Token) *ast.Container {
 	// and Name is on the right of 'as' keyword
 
 	if containerClass != keyword.Together {
-		if err, span := p.parseContainerHeader(container); err != nil {
-			p.ast.RecordError(err, span, container)
-			p.syncToBlockStart()
+		if err, _ := p.parseContainerHeader(container); err != nil {
+			return nil, err
 		}
 	}
 
 	lbraceTok, ok := p.stream.TryConsumeType(tokenizer.LBRACE)
 	if !ok {
-		return container
+		return container, nil
 	}
 	container.LBrace = lbraceTok.Span.Start
 
@@ -66,7 +154,7 @@ func (p *Parser) parseContainer(tok tokenizer.Token) *ast.Container {
 		container.RBrace = rbraceTok.Span.Start
 	}
 
-	return container
+	return container, nil
 }
 
 func (p *Parser) parseContainerHeader(cntr *ast.Container) (error, tokenizer.SourceSpan) {
@@ -102,7 +190,15 @@ func (p *Parser) parseContainerHeader(cntr *ast.Container) (error, tokenizer.Sou
 		cntr.Tags = postTags
 	}
 
-	cntr.Color = p.tryParseColor()
+	if hashTok, ok := p.stream.TryConsumeType(tokenizer.HASH); ok {
+		mark := p.mark(hashTok)
+		style, errSpan, err := p.parseContainerStyle()
+		style.Span = p.span(mark)
+		cntr.Style = style
+		if err != nil {
+			return err, errSpan
+		}
+	}
 
 	if !p.stream.AssertAnyType(tokenizer.LBRACE, tokenizer.NEWLINE, tokenizer.EOF) && !p.isEndMarker() {
 		nextTok := p.stream.PeekTokenAt(0)
@@ -136,7 +232,7 @@ func (p *Parser) parseContainerIdentAndAlias() (ast.Ident, ast.TargetRef, error)
 			return ast.Ident{}, ast.TargetRef{}, err
 		}
 		if lhsTarget.Member != nil {
-			return ast.Ident{}, ast.TargetRef{}, NewParserErrorFromIdent(lhsTarget.Name, "container name contains unexpected member")
+			return ast.Ident{}, ast.TargetRef{}, NewParserErrorAtIdent(lhsTarget.Name, "container name contains unexpected member")
 		}
 		lhsIsTarget = true
 	default:
@@ -166,7 +262,7 @@ func (p *Parser) parseContainerIdentAndAlias() (ast.Ident, ast.TargetRef, error)
 			return ast.Ident{}, ast.TargetRef{}, err
 		}
 		if rhsTarget.Member != nil {
-			return ast.Ident{}, ast.TargetRef{}, NewParserErrorFromIdent(rhsTarget.Name, "container alias contains unexpected member")
+			return ast.Ident{}, ast.TargetRef{}, NewParserErrorAtIdent(rhsTarget.Name, "container alias contains unexpected member")
 		}
 		rhsIsTarget = true
 	default:

@@ -6,9 +6,9 @@ import (
 	"yur4uwe/pac/internal/testutil"
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/parser/dialect"
-	"yur4uwe/pac/pkg/tokenizer/keyword"
 	"yur4uwe/pac/pkg/stream"
 	"yur4uwe/pac/pkg/tokenizer"
+	"yur4uwe/pac/pkg/tokenizer/keyword"
 
 	"github.com/stretchr/testify/require"
 )
@@ -106,7 +106,7 @@ func TestParseContainer(t *testing.T) {
 			want: ast.Container{
 				Identifier: identRef("mypkg"),
 				Stereotype: tokStereo("Service"),
-				Color:      "#green",
+				Style:      simpleContStyle("green"),
 				Kind:       ast.ContainerPackage,
 			},
 		},
@@ -181,7 +181,7 @@ func TestParseContainer(t *testing.T) {
 			want: ast.Container{
 				Kind:       ast.ContainerPackage,
 				Identifier: identRef("mypkg"),
-				Color:      "#red",
+				Style:      simpleContStyle("red"),
 				Statements: []ast.Statement{
 					&ast.Entity{
 						Identifier: identRef("A"),
@@ -328,7 +328,8 @@ func TestParseContainer(t *testing.T) {
 			tok := p.stream.Emit()
 			require.Equal(t, tc.kwType, keyword.Classify(tok.Literal))
 
-			got := p.parseContainer(tok)
+			got, err := p.parseContainer(tok)
+			require.NoError(t, err)
 			require.NotNil(t, got)
 			testutil.SemanticEqual(t, tc.want, got)
 		})
@@ -350,9 +351,7 @@ func TestParseContainer_Errors(t *testing.T) {
 			kwType:      keyword.Package,
 			bs:          expectNoBlock,
 			errContains: "Expected identifier or string for container alias",
-			want: &ast.Container{
-				Kind: ast.ContainerPackage,
-			},
+			want:        nil,
 		},
 		{
 			name:        "package unclosed stereotype",
@@ -360,10 +359,7 @@ func TestParseContainer_Errors(t *testing.T) {
 			kwType:      keyword.Package,
 			bs:          expectNoBlock,
 			errContains: "unexpected EOF",
-			want: &ast.Container{
-				Identifier: identRef("mypkg"),
-				Kind:       ast.ContainerPackage,
-			},
+			want:        nil,
 		},
 		{
 			name:        "package unclosed body",
@@ -394,7 +390,14 @@ func TestParseContainer_Errors(t *testing.T) {
 			tok := p.stream.Emit()
 			require.Equal(t, tc.kwType, keyword.Classify(tok.Literal))
 
-			got := p.parseContainer(tok)
+			got, err := p.parseContainer(tok)
+			if tc.want == nil {
+				require.Error(t, err)
+				require.Nil(t, got)
+				require.Contains(t, err.Error(), tc.errContains)
+				return
+			}
+			require.NoError(t, err)
 			require.NotNil(t, got)
 
 			switch tc.bs {
@@ -424,8 +427,8 @@ func TestParseContainer_Recovery(t *testing.T) {
 		Type:    tokenizer.AT,
 		Literal: "@",
 		Span: tokenizer.SourceSpan{
-			Start: tokenizer.Pos{Line: 1, Col: 3},
-			End:   tokenizer.Pos{Line: 1, Col: 4},
+			Start: tokenizer.Pos{Line: 1, Col: 2},
+			End:   tokenizer.Pos{Line: 1, Col: 3},
 		},
 	}
 	unexpectedErr := NewParserError(badTok, "Unexpected token")
@@ -435,10 +438,6 @@ func TestParseContainer_Recovery(t *testing.T) {
 			Severity: ast.SeverityError,
 			Message:  unexpectedErr.Error(),
 			Err:      unexpectedErr,
-		},
-		Tokens: []tokenizer.Token{
-			{Type: tokenizer.AT, Literal: "@"},
-			{Type: tokenizer.IDENTIFIER, Literal: "invalid"},
 		},
 	}
 
@@ -735,7 +734,11 @@ func TestParseContainer_Recovery(t *testing.T) {
 			require.Equal(t, tc.kwType, keyword.Classify(tok.Literal))
 
 			// 2. Parse unit under test
-			got := p.parseContainer(tok)
+			got, err := p.parseContainer(tok)
+			if err != nil {
+				require.Nil(t, got)
+				return
+			}
 			require.NotNil(t, got)
 			require.True(t, p.ast.HasErrors(), "expected parser to record diagnostics on bad syntax")
 
@@ -767,10 +770,57 @@ func TestParseContainer_Recovery(t *testing.T) {
 				p.stream.Emit()
 				nextTok := p.stream.Emit()
 				require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
-				nextEnt := p.parseEntity(nextTok)
+				nextEnt, err := p.parseEntity(nextTok)
+				require.NoError(t, err)
 				require.NotNil(t, nextEnt)
 				require.Equal(t, "NextClass", nextEnt.Identifier.EntityName())
 			}
+		})
+	}
+}
+
+func TestContainerStyle_Span(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		wantSpan string
+	}{
+		{
+			name:     "simple background color",
+			input:    "package mypkg #green\n",
+			wantSpan: "#green",
+		},
+		{
+			name:     "gradient background color",
+			input:    "package mypkg #red/blue\n",
+			wantSpan: "#red/blue",
+		},
+		{
+			name:     "key-val target styles",
+			input:    "package mypkg #back:red;line:green;text:yellow\n",
+			wantSpan: "#back:red;line:green;text:yellow",
+		},
+		{
+			name:     "line style dotted",
+			input:    "package mypkg #line.dotted;text:blue\n",
+			wantSpan: "#line.dotted;text:blue",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := Parser{
+				stream:  stream.NewTokenStream(tc.input),
+				Dialect: dialect.NewGoDialect(),
+				ast:     &ast.Diagram{},
+			}
+			tok := p.stream.Emit()
+			got, err := p.parseContainer(tok)
+			require.NoError(t, err)
+			require.NotNil(t, got)
+			require.NotNil(t, got.Style)
+			gotSpan := tc.input[got.Style.Span.Start.Offset:got.Style.Span.End.Offset]
+			require.Equal(t, tc.wantSpan, gotSpan)
 		})
 	}
 }

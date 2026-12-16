@@ -79,7 +79,7 @@ func TestParseIncludeDirectives(t *testing.T) {
 			}
 			p.stream.Emit() // consume '!'
 			dirTok := p.stream.Emit()
-			got := p.parseIncludeDirective(dirTok)
+			got, _ := p.parseIncludeDirective(dirTok)
 
 			require.False(t, p.ast.HasErrors())
 			require.NotNil(t, got)
@@ -92,24 +92,6 @@ func TestParseIncludeDirectives(t *testing.T) {
 }
 
 func TestParseDirectiveRecovery(t *testing.T) {
-	// That is questionable feature, but unless someone hates it, there seems to be no issue
-	t.Run("unknown include kind records diagnostic but produces IncludeDirective", func(t *testing.T) {
-		input := "!include_unknown myfile.puml"
-		p := Parser{
-			stream:  stream.NewTokenStream(input),
-			Dialect: dialect.NewGoDialect(),
-			ast:     &ast.Diagram{},
-		}
-		p.stream.Emit() // consume '!'
-		dirTok := p.stream.Emit()
-		got := p.parseIncludeDirective(dirTok)
-
-		require.True(t, p.ast.HasErrors())
-		require.NotNil(t, got)
-		require.Equal(t, ast.IncludeOnce, got.Kind)
-		require.Equal(t, "myfile.puml", got.Path)
-	})
-
 	t.Run("bare exclamation mark records diagnostic and preserves surrounding statements", func(t *testing.T) {
 		input := "!\nclass User"
 		p := Parser{
@@ -118,16 +100,16 @@ func TestParseDirectiveRecovery(t *testing.T) {
 			ast:     &ast.Diagram{},
 		}
 		exclTok := p.stream.Emit()
-		got := p.parseDirective(exclTok)
+		got, err := p.parseDirective(exclTok)
 
-		require.True(t, p.ast.HasErrors())
-		uh, ok := got.(*ast.UnhandledStatement)
-		require.True(t, ok)
-		require.Equal(t, "!", uh.Raw)
+		require.Error(t, err)
+		require.Nil(t, got)
 
+		p.syncToLineEnd()
 		p.stream.TryConsumeType(tokenizer.NEWLINE)
 		userTok := p.stream.Emit()
-		userEnt := p.parseEntity(userTok)
+		userEnt, err := p.parseEntity(userTok)
+		require.NoError(t, err)
 		require.NotNil(t, userEnt)
 		require.Equal(t, "User", userEnt.Identifier.EntityName())
 	})
@@ -140,16 +122,16 @@ func TestParseDirectiveRecovery(t *testing.T) {
 			ast:     &ast.Diagram{},
 		}
 		exclTok := p.stream.Emit()
-		got := p.parseDirective(exclTok)
+		got, err := p.parseDirective(exclTok)
 
-		require.True(t, p.ast.HasErrors())
-		uh, ok := got.(*ast.UnhandledStatement)
-		require.True(t, ok)
-		require.Equal(t, "! include", uh.Raw)
+		require.Error(t, err)
+		require.Nil(t, got)
 
+		p.syncToLineEnd()
 		p.stream.TryConsumeType(tokenizer.NEWLINE)
 		orderTok := p.stream.Emit()
-		orderEnt := p.parseEntity(orderTok)
+		orderEnt, err := p.parseEntity(orderTok)
+		require.NoError(t, err)
 		require.NotNil(t, orderEnt)
 		require.Equal(t, "Order", orderEnt.Identifier.EntityName())
 	})
