@@ -142,7 +142,7 @@ func (p *Parser) parseContainer(tok tokenizer.Token) (*ast.Container, error) {
 		mark := p.mark(tok)
 
 		stmt, err := p.parseStreamStatement(&line, tok, false)
-		if stmt != nil {
+		if err == nil && stmt != nil {
 			p.stream.EmitCommentToks()
 			stmt.SetMetadata(p.span(mark), line.Leading, p.dumpTrivia())
 		} else {
