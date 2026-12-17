@@ -53,12 +53,12 @@ func parseIncludeDirectiveL(l *Line, nameTok tokenizer.Token) (*ast.IncludeDirec
 		Kind: kind,
 	}
 
-	filePathToks := l.ConsumeUntilType(tokenizer.NEWLINE, tokenizer.EXCLAMATION)
+	filePathToks := l.ConsumeUntilType(tokenizer.EXCLAMATION)
 	dir.Path = l.SliceInputEnclosingTokens(filePathToks...)
 	if l.AssertType(tokenizer.EXCLAMATION) {
 		l.Emit() // consume '!'
 		// Id or order must be a single token
-		if !l.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF) {
+		if !l.AssertEnd() {
 			lastDirTok := l.Emit()
 			dir.Tag = lastDirTok.Literal
 		}

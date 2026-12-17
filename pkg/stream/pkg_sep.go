@@ -13,7 +13,7 @@ func (ts *TokenStream) MatchPackageSeparatorAt(startIdx int) (int, bool) {
 	var sb strings.Builder
 	var lastEnd uint
 	for count := 1; ; count++ {
-		tok := ts.PeekRawTokenAt(startIdx + count - 1)
+		tok := ts.PeekTokenAt(startIdx + count - 1)
 		if tok.Type == tokenizer.EOF || tok.Type == tokenizer.NEWLINE {
 			break
 		}
@@ -55,7 +55,7 @@ func (ts *TokenStream) TryConsumePackageSeparator() (string, bool) {
 		return "", false
 	}
 	for range count {
-		ts.EmitRaw()
+		ts.Emit()
 	}
 	return ts.PackageSeparator, true
 }

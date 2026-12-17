@@ -138,10 +138,10 @@ func (p *Parser) parseContainer(tok tokenizer.Token) (*ast.Container, error) {
 			break
 		}
 
-		tok := p.stream.Emit()
+		tok := line.Peek()
 		mark := p.mark(tok)
 
-		stmt, err := p.parseStreamStatement(&line, tok, false)
+		stmt, err := p.parseStreamStatement(&line, false)
 		if err == nil && stmt != nil {
 			p.stream.EmitCommentToks()
 			stmt.SetMetadata(p.span(mark), line.Leading, p.dumpTrivia())

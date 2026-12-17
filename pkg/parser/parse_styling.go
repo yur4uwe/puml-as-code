@@ -63,8 +63,7 @@ func (p *Parser) parseStyleBlock(line *Line, feed LineFeed) (*ast.StyleBlock, er
 }
 
 func parseStyleSelectors(l *Line) ([]string, error) {
-	// LBRACE is canonocal syntax but leave newline for error recovery
-	toks := l.ConsumeUntilType(tokenizer.LBRACE, tokenizer.NEWLINE)
+	toks := l.ConsumeUntilType(tokenizer.LBRACE)
 	if len(toks) == 0 {
 		return nil, NewParserError(l.Peek(), "empty selector in style rule")
 	}
@@ -133,7 +132,7 @@ statementLoop:
 			propertyNameTok := l.Emit()
 			l.TryConsumeType(tokenizer.COLON)
 
-			toks := l.ConsumeUntilType(tokenizer.SEMICOLON, tokenizer.NEWLINE)
+			toks := l.ConsumeUntilType(tokenizer.SEMICOLON)
 			if len(toks) == 0 {
 				err = NewParserError(l.Peek(), "expected value after style declaration")
 				break

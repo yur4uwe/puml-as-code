@@ -128,8 +128,7 @@ func TestDisambiguateIdent_Relationships(t *testing.T) {
 				stream:  stream.NewTokenStream(tc.input),
 				ast:     &ast.Diagram{},
 			}
-			firstTok := p.stream.Emit()
-			stmt, err := p.disambiguateIdent(firstTok)
+			stmt, err := p.disambiguateIdent()
 			require.NoError(t, err)
 			testutil.SemanticEqual(t, tc.want, stmt)
 		})
@@ -208,8 +207,7 @@ func TestDisambiguateIdent_InlineMembers(t *testing.T) {
 				stream:  stream.NewTokenStream(tc.input),
 				ast:     &ast.Diagram{},
 			}
-			firstTok := p.stream.Emit()
-			stmt, err := p.disambiguateIdent(firstTok)
+			stmt, err := p.disambiguateIdent()
 			require.NoError(t, err)
 			testutil.SemanticEqual(t, tc.want, stmt)
 		})
@@ -243,10 +241,11 @@ func TestDisambiguateIdent_Delegation(t *testing.T) {
 				stream:  stream.NewTokenStream(tc.input),
 				ast:     &ast.Diagram{},
 			}
-			firstTok := p.stream.Emit()
-			stmt, err := p.disambiguateIdent(firstTok)
+			firstTok := p.stream.PeekTokenAt(0)
+			stmt, err := p.disambiguateIdent()
 			require.NoError(t, err)
-			require.Nil(t, stmt, "expected statement to be delegated (nil, nil) for input: %q", tc.input)
+			require.Nil(t, stmt)
+			require.Equal(t, firstTok, p.stream.PeekTokenAt(0))
 		})
 	}
 }
@@ -258,8 +257,8 @@ func TestDisambiguateIdent_Skinparam(t *testing.T) {
 		stream:  stream.NewTokenStream(input),
 		ast:     &ast.Diagram{},
 	}
-	firstTok := p.stream.Emit()
-	stmt, err := p.disambiguateIdent(firstTok)
+	line := p.PeekNonEmptyLine()
+	stmt, err := p.parseDiagramStatement(&line)
 	require.NoError(t, err)
 	require.NotNil(t, stmt)
 	_, ok := stmt.(*ast.SkinparamBlock)
@@ -273,11 +272,67 @@ func TestDisambiguateIdent_QualifiedTargetError(t *testing.T) {
 		stream:  stream.NewTokenStream(input),
 		ast:     &ast.Diagram{},
 	}
-	firstTok := p.stream.Emit()
-	stmt, err := p.disambiguateIdent(firstTok)
+	firstTok := p.stream.PeekTokenAt(0)
+	_, err := p.disambiguateIdent()
 	require.Error(t, err)
-	require.Nil(t, stmt)
+	require.Equal(t, firstTok, p.stream.PeekTokenAt(0))
 	require.Contains(t, err.Error(), "expected relationship arrow or ':' after qualified target")
+}
+
+func TestDisambiguateIdent_CommentsAndWarnings(t *testing.T) {
+	p := NewParser(dialect.NewGoDialect())
+	p.stream = stream.NewTokenStream("/' leading '/ pkg::left::right /' link '/ --> Other")
+	p.stream.PackageSeparator = "::"
+	stmt, err := p.disambiguateIdent()
+	require.NoError(t, err)
+	require.IsType(t, &ast.Relationship{}, stmt)
+	require.Len(t, p.ast.Diagnostics, 2)
+	require.Contains(t, p.ast.Diagnostics[0].Message, `"left" has no effect`)
+	require.Contains(t, p.ast.Diagnostics[1].Message, `"right" has no effect`)
+	require.Len(t, p.stream.DumpCollectedTrivia(), 2)
+}
+
+func TestDisambiguateIdent_LineBoundary(t *testing.T) {
+	p := NewParser(dialect.NewGoDialect())
+	p.stream = stream.NewTokenStream("pkg.User  ' trailing\n--> Other")
+	first := p.stream.PeekTokenAt(0)
+	_, err := p.disambiguateIdent()
+	require.ErrorContains(t, err, "expected relationship arrow or ':'")
+	require.Equal(t, p.stream.PeekTokenAt(2).Span.End, err.(ParserError).Span.Start)
+	require.Equal(t, first, p.stream.PeekTokenAt(0))
+	require.Empty(t, p.ast.Diagnostics)
+}
+
+func TestIdentifierDispatchRecovery(t *testing.T) {
+	p := NewParser(dialect.NewGoDialect())
+	diag, err := p.Parse(`@startuml
+pkg.Broken
+!include common.puml!tag
+package P {
+  class --> Order
+  pkg.left
+  note : text
+  !include other.puml
+}
++class Next
+@enduml`)
+	require.Error(t, err)
+	require.Len(t, diag.Diagnostics, 3)
+	require.Contains(t, diag.Diagnostics[0].Message, "expected relationship arrow or ':'")
+	require.Contains(t, diag.Diagnostics[1].Message, `"left" has no effect`)
+	require.Contains(t, diag.Diagnostics[2].Message, "expected relationship arrow or ':'")
+	require.Len(t, diag.Statements, 6)
+	require.IsType(t, &ast.BadStatement{}, diag.Statements[1])
+	require.Equal(t, "tag", diag.Statements[2].(*ast.IncludeDirective).Tag)
+	children := diag.Statements[3].(*ast.Container).Statements
+	require.Len(t, children, 4)
+	require.IsType(t, &ast.Relationship{}, children[0])
+	require.IsType(t, &ast.BadStatement{}, children[1])
+	require.IsType(t, &ast.InlineMember{}, children[2])
+	require.Equal(t, "other.puml", children[3].(*ast.IncludeDirective).Path)
+	next := diag.Statements[4].(*ast.Entity)
+	require.Equal(t, "Next", next.Identifier.EntityName())
+	require.Equal(t, ast.VisibilityPublic, next.Visibility)
 }
 
 func TestDisambiguateIdent_CustomPackageSeparatorDash(t *testing.T) {
@@ -289,8 +344,7 @@ func TestDisambiguateIdent_CustomPackageSeparatorDash(t *testing.T) {
 			ast:     &ast.Diagram{},
 		}
 		p.stream.PackageSeparator = "-"
-		firstTok := p.stream.Emit()
-		stmt, err := p.disambiguateIdent(firstTok)
+		stmt, err := p.disambiguateIdent()
 		require.NoError(t, err)
 
 		want := &ast.Relationship{
@@ -312,8 +366,7 @@ func TestDisambiguateIdent_CustomPackageSeparatorDash(t *testing.T) {
 			ast:     &ast.Diagram{},
 		}
 		p.stream.PackageSeparator = "-"
-		firstTok := p.stream.Emit()
-		stmt, err := p.disambiguateIdent(firstTok)
+		stmt, err := p.disambiguateIdent()
 		require.NoError(t, err)
 
 		want := &ast.Relationship{

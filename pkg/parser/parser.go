@@ -156,14 +156,16 @@ func (p *Parser) Parse(input string) (*ast.Diagram, error) {
 	return p.ast, nil
 }
 
-func (p *Parser) parseStreamStatement(l *Line, tok tokenizer.Token, diagramLevel bool) (ast.Statement, error) {
+func (p *Parser) parseStreamStatement(l *Line, diagramLevel bool) (ast.Statement, error) {
+	tok := l.Peek()
 	if tok.Type == tokenizer.EXCLAMATION {
 		p.consumeLine(l)
 		return parseDirectiveL(l)
 	}
 	if visibility := mapTokenToVisibility(tok.Type); visibility != ast.VisibilityUnknown {
-		next := p.stream.PeekTokenAt(0)
+		next := l.PeekAt(1)
 		if next.Type == tokenizer.IDENTIFIER && isEntityKeyword(keyword.Classify(next.Literal)) {
+			p.stream.Emit() // visibility
 			ent, err := p.parseEntity(p.stream.Emit())
 			if err != nil {
 				return nil, err
@@ -173,13 +175,16 @@ func (p *Parser) parseStreamStatement(l *Line, tok tokenizer.Token, diagramLevel
 		}
 	}
 
-	if stmt, err := p.disambiguateIdentL(l, tok); stmt != nil || err != nil {
+	if stmt, err := p.disambiguateIdent(); err != nil || stmt != nil {
 		return stmt, err
 	}
 
-	switch keyword.Classify(tok.Literal) {
+	// Legacy keyword parsers expect the discriminator to have been consumed.
+	kw := keyword.Classify(tok.Literal)
+	p.stream.Emit()
+	switch kw {
 	case keyword.Skinparam:
-		if diagramLevel {
+		if diagramLevel || l.PeekAt(1).Type == tokenizer.LBRACE {
 			return p.parseSkinparamRoot(tok)
 		}
 	case keyword.Title:
@@ -287,7 +292,5 @@ func (p *Parser) parseDiagramStatement(l *Line) (ast.Statement, error) {
 		return readEndBounds(l)
 	}
 
-	// Unmigrated stream-based procedures: emit only the first token.
-	tok := p.stream.Emit()
-	return p.parseStreamStatement(l, tok, true)
+	return p.parseStreamStatement(l, true)
 }

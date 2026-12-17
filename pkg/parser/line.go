@@ -30,8 +30,6 @@ type Line struct {
 
 	Tokens []tokenizer.Token
 	cursor int
-
-	packageSeparator string
 }
 
 func LineFromText(s string) Line {
@@ -42,8 +40,6 @@ func LineFromText(s string) Line {
 		Tokens:     toks,
 		Span:       span,
 		actualLine: s,
-
-		packageSeparator: ".",
 	}
 }
 
@@ -68,7 +64,6 @@ func (p *Parser) EmitNonEmptyLine() Line {
 	l.Tokens = toks
 	l.Span, _ = tokenizer.TokenSliceSpan(toks)
 	l.actualLine = p.stream.SliceInput(l.Span.Start.Offset, l.Span.End.Offset)
-	l.packageSeparator = p.stream.PackageSeparator
 	p.stream.EmitCommentToks()
 	l.Trailing = p.dumpTrivia()
 	return l
@@ -99,11 +94,10 @@ func (p *Parser) PeekNonEmptyLine() Line {
 
 	span, _ := tokenizer.TokenSliceSpan(toks)
 	return Line{
-		Span:             span,
-		actualLine:       p.stream.SliceInput(span.Start.Offset, span.End.Offset),
-		Tokens:           toks,
-		cursor:           0,
-		packageSeparator: p.stream.PackageSeparator,
+		Span:       span,
+		actualLine: p.stream.SliceInput(span.Start.Offset, span.End.Offset),
+		Tokens:     toks,
+		cursor:     0,
 	}
 }
 
@@ -111,11 +105,10 @@ func (p *Parser) LastEmittedLineEnd() tokenizer.Pos {
 	return p.stream.LastSemanticToken().EndPos()
 }
 
-// consumeLine consumes the remaining tokens and trailing comments of a peeked
-// line. The dispatcher may have already consumed the first token.
+// consumeLine commits a peeked line, including its trailing comments.
 func (p *Parser) consumeLine(l *Line) {
-	for _, tok := range l.Tokens {
-		p.stream.TryConsume(tok)
+	for range l.Tokens {
+		p.stream.Emit()
 	}
 	p.stream.EmitCommentToks()
 }
@@ -126,6 +119,10 @@ func (l *Line) IsEmpty() bool {
 
 func (l *Line) Remaining() int {
 	return max(0, len(l.Tokens)-l.cursor)
+}
+
+func (l *Line) AssertEnd() bool {
+	return l.Remaining() == 0
 }
 
 // PeekAt returns the idx-th token from the current cursor.
@@ -280,30 +277,4 @@ func (l *Line) IsDiagramEnd() bool {
 
 func (l *Line) IsStyleTagEnd() bool {
 	return l.AssertTypeSeq(tokenizer.LANGLE, tokenizer.SLASH, tokenizer.IDENTIFIER, tokenizer.RANGLE) && l.PeekAt(2).Literal == "style"
-}
-
-func (l *Line) MatchPackageSeparatorAt(startIdx int) (int, bool) {
-	if l.packageSeparator == "" || l.IsEmpty() {
-		return 0, false
-	}
-	var sb strings.Builder
-	var lastEnd uint
-	for count := 1; ; count++ {
-		tok := l.PeekAt(startIdx + count - 1)
-		if tok.Type == tokenizer.EOL || tok.Type == tokenizer.NEWLINE {
-			break
-		}
-		if count > 1 && tok.Span.Start.Offset != lastEnd {
-			break
-		}
-		sb.WriteString(tok.Literal)
-		lastEnd = tok.Span.End.Offset
-		if sb.String() == l.packageSeparator {
-			return count, true
-		}
-		if sb.Len() >= len(l.packageSeparator) {
-			break
-		}
-	}
-	return 0, false
 }
