@@ -93,6 +93,19 @@ func TestParseIncludeDirectives(t *testing.T) {
 }
 
 func TestParseDirectiveRecovery(t *testing.T) {
+	t.Run("unsupported directive preserves the next declaration", func(t *testing.T) {
+		p := NewParser(dialect.NewGoDialect())
+		diag, err := p.Parse("@startuml\n!bogus\nclass Next\n@enduml")
+
+		require.Error(t, err)
+		require.Len(t, diag.Diagnostics, 1)
+		require.Len(t, diag.Statements, 4)
+		require.IsType(t, &ast.BadStatement{}, diag.Statements[1])
+		next, ok := diag.Statements[2].(*ast.Entity)
+		require.True(t, ok)
+		require.Equal(t, "Next", next.Identifier.EntityName())
+	})
+
 	t.Run("bare exclamation mark records diagnostic and preserves surrounding statements", func(t *testing.T) {
 		input := "!\nclass User"
 		p := Parser{

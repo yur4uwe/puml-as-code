@@ -111,11 +111,11 @@ func (p *Parser) LastEmittedLineEnd() tokenizer.Pos {
 	return p.stream.LastSemanticToken().EndPos()
 }
 
-// consumeLine consumes all tokens of a peeked Line from the underlying stream
-// and flushes trailing comments on that line so they can be dumped as trivia.
+// consumeLine consumes the remaining tokens and trailing comments of a peeked
+// line. The dispatcher may have already consumed the first token.
 func (p *Parser) consumeLine(l *Line) {
-	for range len(l.Tokens) {
-		p.stream.Emit()
+	for _, tok := range l.Tokens {
+		p.stream.TryConsume(tok)
 	}
 	p.stream.EmitCommentToks()
 }
