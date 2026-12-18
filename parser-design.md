@@ -126,6 +126,11 @@ The broader replacement of `Node` and `BaseNode` remains open. Internal
 syntax positions such as braces still belong to the production. How to
 represent comments inside an empty body is separate from how to retrieve them.
 
+### Configuration
+
+Keep the package separator as a single field. Revisit how to group and pass
+configuration only when additional settings are needed.
+
 ### Deferred questions
 
 - **Source reconstruction:** Review `SliceInput`, `SliceInputEnclosingTokens`
@@ -133,8 +138,6 @@ represent comments inside an empty body is separate from how to retrieve them.
   comment-free text and normalized spacing only where needed. Check whether
   token adjacency can replace spacing heuristics, including across comments
   and continuations. Raw slices can reintroduce comments skipped by traversal.
-- **Configuration:** Where should mutable state such as `packageSeparator`
-  live, and what must a detached line retain?
 - **Package organization:** Which parser branches can move into separate Go
   packages without depending on the parent parser?
 - **Domain model:** Review how well the AST represents PlantUML independently
