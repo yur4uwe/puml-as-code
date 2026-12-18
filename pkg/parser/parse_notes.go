@@ -19,8 +19,7 @@ func (p *Parser) parseNoteStyle(n *ast.Note) (*ast.NoteStyle, error) {
 		Span: firstHash.Span,
 	}
 
-	colorTok := p.stream.Emit()
-	expr, err := p.parseColorExpr(colorTok)
+	expr, err := p.parseColorExpr()
 	noteStyle.Span = p.span(mark)
 	if err != nil {
 		return nil, err
@@ -30,14 +29,15 @@ func (p *Parser) parseNoteStyle(n *ast.Note) (*ast.NoteStyle, error) {
 	return noteStyle, nil
 }
 
-func (p *Parser) parseNote() (ast.Statement, error) {
-	// tok is a keyword 'note'
+func (p *Parser) parseNote() (stmt ast.Statement, err error) {
+	defer p.syncOnError(&err)
+	p.stream.Emit() // note
 	note := &ast.Note{}
 
-	tok := p.stream.Emit()
+	tok := p.stream.PeekTokenAt(0)
 	switch tok.Type {
 	case tokenizer.STRING:
-		if err := p.parseInlineIdentNote(note, tok); err != nil {
+		if err := p.parseInlineIdentNote(note); err != nil {
 			return nil, err
 		}
 		return note, nil
@@ -45,11 +45,11 @@ func (p *Parser) parseNote() (ast.Statement, error) {
 		class := keyword.Classify(tok.Literal)
 		switch class {
 		case keyword.Direction:
-			if err := p.parseDirectedNote(note, tok); err != nil {
+			if err := p.parseDirectedNote(note); err != nil {
 				return nil, err
 			}
 		case keyword.Position:
-			if err := p.parseLinkNote(note, tok); err != nil {
+			if err := p.parseLinkNote(note); err != nil {
 				return nil, err
 			}
 		case keyword.Alias:
@@ -69,7 +69,8 @@ func (p *Parser) parseNote() (ast.Statement, error) {
 }
 
 // parseDirectedNote can resolve into either a NoteTargeted or NoteLink.
-func (p *Parser) parseDirectedNote(note *ast.Note, dirTok tokenizer.Token) error {
+func (p *Parser) parseDirectedNote(note *ast.Note) error {
+	dirTok := p.stream.Emit()
 	note.Kind = ast.NoteTargeted
 	note.Direction = p.mapTokenToDirection(dirTok)
 	if relativeTok, ok := p.stream.TryConsumeKW(keyword.Position); ok {
@@ -77,7 +78,7 @@ func (p *Parser) parseDirectedNote(note *ast.Note, dirTok tokenizer.Token) error
 			tok := p.stream.PeekTokenAt(0)
 			return NewParserError(tok, "Expected identifier for target")
 		}
-		target, err := p.parseTargetRef(p.stream.Emit())
+		target, err := p.parseTargetRef()
 		if err != nil {
 			return err
 		}
@@ -106,7 +107,8 @@ func (p *Parser) parseDirectedNote(note *ast.Note, dirTok tokenizer.Token) error
 	return nil
 }
 
-func (p *Parser) parseInlineIdentNote(note *ast.Note, stringTok tokenizer.Token) error {
+func (p *Parser) parseInlineIdentNote(note *ast.Note) error {
+	stringTok := p.stream.Emit()
 	note.Text = strings.Trim(stringTok.Literal, "\"")
 	note.Kind = ast.NoteAlias
 	if aliasTok, ok := p.stream.TryConsumeKW(keyword.Alias); !ok {
@@ -116,7 +118,7 @@ func (p *Parser) parseInlineIdentNote(note *ast.Note, stringTok tokenizer.Token)
 		tok := p.stream.PeekTokenAt(0)
 		return NewParserError(tok, "Expected identifier after alias keyword")
 	}
-	note.Identifier = p.parseQualifiedName(p.stream.Emit())
+	note.Identifier = p.parseQualifiedName()
 	style, err := p.parseNoteStyle(note)
 	if err != nil {
 		return err
@@ -130,12 +132,13 @@ func (p *Parser) parseInlineIdentNote(note *ast.Note, stringTok tokenizer.Token)
 }
 
 func (p *Parser) parseMultilineAliasNote(note *ast.Note) error {
+	p.stream.Emit() // as
 	note.Kind = ast.NoteAlias
 	if !p.stream.AssertType(tokenizer.IDENTIFIER) {
 		tok := p.stream.PeekTokenAt(0)
 		return NewParserError(tok, "Expected identifier after alias keyword")
 	}
-	note.Identifier = p.parseQualifiedName(p.stream.Emit())
+	note.Identifier = p.parseQualifiedName()
 	style, err := p.parseNoteStyle(note)
 	if err != nil {
 		return err
@@ -147,7 +150,8 @@ func (p *Parser) parseMultilineAliasNote(note *ast.Note) error {
 	return nil
 }
 
-func (p *Parser) parseLinkNote(note *ast.Note, onTok tokenizer.Token) error {
+func (p *Parser) parseLinkNote(note *ast.Note) error {
+	onTok := p.stream.Emit()
 	if onTok.Literal != "on" {
 		return NewParserError(onTok, "Unexpected identifier after 'note'")
 	}

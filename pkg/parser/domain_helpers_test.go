@@ -345,8 +345,7 @@ func TestParseColorExpr(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			p := newParserForTest(tt.input)
-			firstTok := p.stream.Emit()
-			got, err := p.parseColorExpr(firstTok)
+			got, err := p.parseColorExpr()
 			require.NoError(t, err)
 			if tt.wantRef != "" {
 				ref, ok := got.(*ast.ColorRef)
@@ -394,8 +393,7 @@ func TestParseColorExpr_Error(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			p := newParserForTest(tt.input)
-			firstTok := p.stream.Emit()
-			got, err := p.parseColorExpr(firstTok)
+			got, err := p.parseColorExpr()
 			require.Error(t, err)
 			require.Nil(t, got)
 		})

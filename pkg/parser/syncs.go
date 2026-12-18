@@ -2,27 +2,14 @@ package parser
 
 import "yur4uwe/pac/pkg/tokenizer"
 
-func (p *Parser) syncToLineEnd() []tokenizer.Token {
-	var consumed []tokenizer.Token
-	for !p.stream.AssertAnyType(
-		tokenizer.NEWLINE,
-		tokenizer.EOF,
-	) && !p.isEndMarker() {
-		consumed = append(consumed, p.stream.Emit())
-	}
-	return consumed
+func (p *Parser) atStatementEnd() bool {
+	return p.stream.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF, tokenizer.RBRACE) || p.isEndMarker()
 }
 
-func (p *Parser) syncToLineOrBlockEnd() []tokenizer.Token {
-	var consumed []tokenizer.Token
-	for !p.stream.AssertAnyType(
-		tokenizer.NEWLINE,
-		tokenizer.EOF,
-		tokenizer.RBRACE,
-	) && !p.isEndMarker() {
-		consumed = append(consumed, p.stream.Emit())
+func (p *Parser) syncToLineOrBlockEnd() {
+	for !p.atStatementEnd() {
+		p.stream.Emit()
 	}
-	return consumed
 }
 
 func (p *Parser) syncToBlockStart() []tokenizer.Token {
@@ -49,4 +36,11 @@ func (p *Parser) syncToNoteBody() []tokenizer.Token {
 		consumed = append(consumed, p.stream.Emit())
 	}
 	return consumed
+}
+
+// Stream statements own recovery. Leave closing markers for the enclosing loop.
+func (p *Parser) syncOnError(err *error) {
+	if *err != nil {
+		p.syncToLineOrBlockEnd()
+	}
 }

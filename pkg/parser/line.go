@@ -43,74 +43,56 @@ func LineFromText(s string) Line {
 	}
 }
 
+func (p *Parser) skipBlankLines() {
+	for p.stream.AssertType(tokenizer.NEWLINE) {
+		p.stream.Emit()
+	}
+}
+
 func (p *Parser) EmitNonEmptyLine() Line {
-	l := Line{
-		Leading: p.dumpTrivia(),
-		cursor:  0,
-	}
-
-	var toks []tokenizer.Token
-	for len(toks) == 0 {
-		if p.stream.AssertType(tokenizer.EOF) {
-			return l
-		}
-		toks = p.stream.ConsumeUntilType(tokenizer.NEWLINE)
-		if len(toks) == 0 {
-			p.stream.Emit() // consume empty NEWLINE
-			l.Leading = append(l.Leading, p.dumpTrivia()...)
-		}
-	}
-
-	l.Tokens = toks
-	l.Span, _ = tokenizer.TokenSliceSpan(toks)
-	l.actualLine = p.stream.SliceInput(l.Span.Start.Offset, l.Span.End.Offset)
-	p.stream.EmitCommentToks()
+	p.skipBlankLines()
+	leading := p.dumpTrivia()
+	l := p.readLine()
+	l.Leading = leading
 	l.Trailing = p.dumpTrivia()
 	return l
 }
 
-// PeekNonEmptyLine skips any leading empty NEWLINEs and returns a Line
-// containing the tokens of the next non-empty line without consuming them.
-// Returns an empty Line when at EOF.
-func (p *Parser) PeekNonEmptyLine() Line {
-	for p.stream.AssertType(tokenizer.NEWLINE) {
-		p.stream.Emit()
+// readLine leaves the newline pending and collected comments on the stream.
+func (p *Parser) readLine() Line {
+	toks := p.stream.ConsumeUntilType(tokenizer.NEWLINE)
+	p.stream.EmitCommentToks()
+	span, _ := tokenizer.TokenSliceSpan(toks)
+	return Line{
+		Tokens:     toks,
+		Span:       span,
+		actualLine: p.stream.SliceInput(span.Start.Offset, span.End.Offset),
 	}
-	if p.stream.AssertType(tokenizer.EOF) {
-		return Line{}
-	}
+}
 
+// PeekNonEmptyLine looks past blank lines without advancing either cursor.
+func (p *Parser) PeekNonEmptyLine() Line {
 	var toks []tokenizer.Token
 	for i := 0; ; i++ {
 		tok := p.stream.PeekTokenAt(i)
+		if tok.Type == tokenizer.NEWLINE && len(toks) == 0 {
+			continue
+		}
 		if tok.Type == tokenizer.NEWLINE || tok.Type == tokenizer.EOF {
 			break
 		}
 		toks = append(toks, tok)
 	}
-	if len(toks) == 0 {
-		return Line{}
-	}
-
 	span, _ := tokenizer.TokenSliceSpan(toks)
 	return Line{
+		Tokens:     toks,
 		Span:       span,
 		actualLine: p.stream.SliceInput(span.Start.Offset, span.End.Offset),
-		Tokens:     toks,
-		cursor:     0,
 	}
 }
 
 func (p *Parser) LastEmittedLineEnd() tokenizer.Pos {
 	return p.stream.LastSemanticToken().EndPos()
-}
-
-// consumeLine commits a peeked line, including its trailing comments.
-func (p *Parser) consumeLine(l *Line) {
-	for range l.Tokens {
-		p.stream.Emit()
-	}
-	p.stream.EmitCommentToks()
 }
 
 func (l *Line) IsEmpty() bool {

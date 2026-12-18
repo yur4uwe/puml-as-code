@@ -154,12 +154,13 @@ func parseLineStyle(tok tokenizer.Token) (ast.LineStyle, error) {
 	return ls, nil
 }
 
-func (p *Parser) parseColorExpr(tok tokenizer.Token) (ast.ColorExpr, error) {
+func (p *Parser) parseColorExpr() (ast.ColorExpr, error) {
+	tok := p.stream.PeekTokenAt(0)
 	if tok.Type != tokenizer.IDENTIFIER && tok.Type != tokenizer.NUMBER {
 		return nil, fmt.Errorf("unexpected token describing target color: %s(%s)", tok.Type, tok.Literal)
 	}
 
-	startCol := ast.FromToken(tok)
+	startCol := ast.FromToken(p.stream.Emit())
 	if !p.stream.AssertAnyType(tokenizer.SLASH, tokenizer.BACKSLASH, tokenizer.PIPE, tokenizer.DASH) {
 		return startCol, nil
 	}
@@ -201,14 +202,11 @@ func (p *Parser) tryReadClassSeparator() (*ast.ClassSeparator, error) {
 	case tokenizer.UNDERSCORE:
 		sepChar = '_'
 	default:
-		return nil, fmt.Errorf("unexpected class separator")
+		return nil, stream.ErrStartMarkerNotFound
 	}
 
 	sep := &ast.ClassSeparator{
 		Type: sepChar,
-		BaseNode: ast.BaseNode{
-			LeadingTrivia: p.dumpTrivia(),
-		},
 	}
 
 	lastTok := sepTok
@@ -225,6 +223,7 @@ func (p *Parser) tryReadClassSeparator() (*ast.ClassSeparator, error) {
 		return nil, stream.ErrStartMarkerNotFound
 	}
 
+	sep.LeadingTrivia = p.dumpTrivia()
 	for i := 0; i < sep.TypeCount; i++ {
 		p.stream.Emit() // consume the separator token
 	}

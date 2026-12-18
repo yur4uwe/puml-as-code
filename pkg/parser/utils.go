@@ -28,46 +28,42 @@ func (p *Parser) tryParseColor() string {
 	return p.stream.SliceInputEnclosingTokens(tokens...)
 }
 
-func (p *Parser) parseQualifiedName(firstTok tokenizer.Token) ast.TargetRef {
+// matchQualifiedPartAt counts the separator and following identifier in semantic tokens.
+func (p *Parser) matchQualifiedPartAt(prev tokenizer.Token, offset int) int {
+	if !areAdjacent(prev, p.stream.PeekTokenAt(offset)) {
+		return 0
+	}
+	n, ok := p.stream.MatchPackageSeparatorAt(offset)
+	if !ok {
+		return 0
+	}
+	part := p.stream.PeekTokenAt(offset + n)
+	if part.Type != tokenizer.IDENTIFIER || !areAdjacent(p.stream.PeekTokenAt(offset+n-1), part) {
+		return 0
+	}
+	return n + 1
+}
+
+func (p *Parser) parseQualifiedName() ast.TargetRef {
 	var ref ast.TargetRef
-	tokens := []tokenizer.Token{firstTok}
-
+	prev := p.stream.Emit()
 	for {
-		length, ok := p.stream.MatchPackageSeparatorAt(0)
-		if !ok {
+		n := p.matchQualifiedPartAt(prev, 0)
+		if n == 0 {
 			break
 		}
-
-		afterPkgSep := p.stream.PeekTokenAt(length)
-		if afterPkgSep.Type != tokenizer.IDENTIFIER {
-			// We have hit the case where the separator token is not a part of the entity reference
-			break
-		}
-
-		for range length {
-			p.stream.Emit()
-		}
-
-		tokens = append(tokens, p.stream.Emit())
-	}
-
-	if len(tokens) > 0 {
-		ref.Name = ast.IdentFromToken(tokens[len(tokens)-1])
-		if len(tokens) > 1 {
-			pkgIdents := make([]ast.Ident, len(tokens)-1)
-			for i, tok := range tokens[:len(tokens)-1] {
-				pkgIdents[i] = ast.IdentFromToken(tok)
-			}
-			ref.PackagePath = pkgIdents
+		ref.PackagePath = append(ref.PackagePath, ast.IdentFromToken(prev))
+		for range n {
+			prev = p.stream.Emit()
 		}
 	}
-
+	ref.Name = ast.IdentFromToken(prev)
 	return ref
 }
 
-func (p *Parser) parseTargetRef(firstTok tokenizer.Token) (ast.TargetRef, error) {
+func (p *Parser) parseTargetRef() (ast.TargetRef, error) {
 	// If encountering a () we in the case where package separator is '::' and encountered method reference
-	ref := p.parseQualifiedName(firstTok)
+	ref := p.parseQualifiedName()
 
 	if p.stream.AssertType(tokenizer.LPAREN) {
 		lparenTok := p.stream.Emit() // consume (
@@ -95,16 +91,12 @@ func (p *Parser) parseTargetRef(firstTok tokenizer.Token) (ast.TargetRef, error)
 		p.stream.Emit() // consume first :
 		p.stream.Emit() // consume second :
 
+		if !p.stream.AssertAnyType(tokenizer.STRING, tokenizer.IDENTIFIER) {
+			return ref, NewParserError(p.stream.PeekTokenAt(0), "Expected member identifier or string after '::'")
+		}
 		tok := p.stream.Emit()
-		switch tok.Type {
-		case tokenizer.STRING:
-			ref.Member = &ast.MemberRef{
-				Name: ast.IdentFromToken(tok),
-			}
-		case tokenizer.IDENTIFIER:
-			memberRef := &ast.MemberRef{
-				Name: ast.IdentFromToken(tok),
-			}
+		memberRef := &ast.MemberRef{Name: ast.IdentFromToken(tok)}
+		if tok.Type == tokenizer.IDENTIFIER {
 			if lparenTok, ok := p.stream.TryConsumeType(tokenizer.LPAREN); ok {
 				paramToks := p.stream.ConsumeUntilType(tokenizer.RPAREN, tokenizer.NEWLINE)
 				rparenTok, ok := p.stream.TryConsumeType(tokenizer.RPAREN)
@@ -117,10 +109,8 @@ func (p *Parser) parseTargetRef(firstTok tokenizer.Token) (ast.TargetRef, error)
 				sig = append(sig, rparenTok)
 				memberRef.Signature = sig
 			}
-			ref.Member = memberRef
-		default:
-			return ref, NewParserError(tok, "Expected member identifier or string after '::'")
 		}
+		ref.Member = memberRef
 	}
 
 	return ref, nil

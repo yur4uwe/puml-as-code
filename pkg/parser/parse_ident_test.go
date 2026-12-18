@@ -7,6 +7,7 @@ import (
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/parser/dialect"
 	"yur4uwe/pac/pkg/stream"
+	"yur4uwe/pac/pkg/tokenizer"
 
 	"github.com/stretchr/testify/require"
 )
@@ -257,8 +258,7 @@ func TestDisambiguateIdent_Skinparam(t *testing.T) {
 		stream:  stream.NewTokenStream(input),
 		ast:     &ast.Diagram{},
 	}
-	line := p.PeekNonEmptyLine()
-	stmt, err := p.parseDiagramStatement(&line)
+	stmt, err := p.parseDiagramStatement()
 	require.NoError(t, err)
 	require.NotNil(t, stmt)
 	_, ok := stmt.(*ast.SkinparamBlock)
@@ -272,10 +272,9 @@ func TestDisambiguateIdent_QualifiedTargetError(t *testing.T) {
 		stream:  stream.NewTokenStream(input),
 		ast:     &ast.Diagram{},
 	}
-	firstTok := p.stream.PeekTokenAt(0)
 	_, err := p.disambiguateIdent()
 	require.Error(t, err)
-	require.Equal(t, firstTok, p.stream.PeekTokenAt(0))
+	require.True(t, p.stream.AssertType(tokenizer.EOF))
 	require.Contains(t, err.Error(), "expected relationship arrow or ':' after qualified target")
 }
 
@@ -295,11 +294,11 @@ func TestDisambiguateIdent_CommentsAndWarnings(t *testing.T) {
 func TestDisambiguateIdent_LineBoundary(t *testing.T) {
 	p := NewParser(dialect.NewGoDialect())
 	p.stream = stream.NewTokenStream("pkg.User  ' trailing\n--> Other")
-	first := p.stream.PeekTokenAt(0)
+	end := p.stream.PeekTokenAt(2).Span.End
 	_, err := p.disambiguateIdent()
 	require.ErrorContains(t, err, "expected relationship arrow or ':'")
-	require.Equal(t, p.stream.PeekTokenAt(2).Span.End, err.(ParserError).Span.Start)
-	require.Equal(t, first, p.stream.PeekTokenAt(0))
+	require.Equal(t, end, err.(ParserError).Span.Start)
+	require.True(t, p.stream.AssertType(tokenizer.NEWLINE))
 	require.Empty(t, p.ast.Diagnostics)
 }
 

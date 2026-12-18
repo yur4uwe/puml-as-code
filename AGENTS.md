@@ -97,6 +97,6 @@ The style block procedure consumes `</style>` so the next statement remains avai
 
 ### Review and verification
 
+- Use `go test ./... -timeout=2s -skip Golden` for general tests while in development.
 - For recovery bugs, put a valid statement after the malformed input and assert that it survives. Exercise the dispatcher when the bug depends on how procedures interact.
-- Format changed Go files with `gofmt`. Run focused tests, then `go test ./... -skip Golden` and `git diff --check`. Skip golden tests unless explicitly requested.
 - Regenerate stale `*_enumer.go` files with `go generate -run enumer` in the affected package. Do not edit generated code by hand.

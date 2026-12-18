@@ -7,19 +7,9 @@ import (
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/parser/dialect"
 	"yur4uwe/pac/pkg/stream"
-	"yur4uwe/pac/pkg/tokenizer/keyword"
 
 	"github.com/stretchr/testify/require"
 )
-
-func parseLayout(p *Parser) (*ast.TextBlock, error) {
-	tok := p.stream.Emit()
-	if keyword.Classify(tok.Literal) == keyword.Direction {
-		actualKwTok := p.stream.Emit()
-		return p.parseLayoutStatement(actualKwTok, &tok)
-	}
-	return p.parseLayoutStatement(tok, nil)
-}
 
 func TestParseLayoutDirectives(t *testing.T) {
 	newParser := func(input string) *Parser {
@@ -61,7 +51,7 @@ func TestParseLayoutDirectives(t *testing.T) {
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
 				p := newParser(tc.input)
-				tb, err := parseLayout(p)
+				tb, err := p.parseLayoutStatement()
 				require.NoError(t, err)
 				require.NotNil(t, tb)
 				require.Equal(t, tc.expected.Kind, tb.Kind)
@@ -103,7 +93,7 @@ func TestParseLayoutDirectives(t *testing.T) {
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
 				p := newParser(tc.input)
-				tb, err := parseLayout(p)
+				tb, err := p.parseLayoutStatement()
 				require.NoError(t, err)
 				require.NotNil(t, tb)
 				require.Equal(t, tc.expected.Kind, tb.Kind)
@@ -150,7 +140,7 @@ func TestParseLayoutDirectives(t *testing.T) {
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
 				p := newParser(tc.input)
-				tb, err := parseLayout(p)
+				tb, err := p.parseLayoutStatement()
 				require.NoError(t, err)
 				require.NoError(t, err)
 				require.NotNil(t, tb)
@@ -203,7 +193,7 @@ func TestParseLayoutDirectives(t *testing.T) {
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
 				p := newParser(tc.input)
-				tb, err := parseLayout(p)
+				tb, err := p.parseLayoutStatement()
 				require.NoError(t, err)
 				require.NoError(t, err)
 				require.NotNil(t, tb)
@@ -219,7 +209,7 @@ func TestParseLayoutDirectives(t *testing.T) {
 		t.Run("single line caption", func(t *testing.T) {
 			input := "caption My Great Diagram\n"
 			p := newParser(input)
-			tb, err := parseLayout(p)
+			tb, err := p.parseLayoutStatement()
 			require.NoError(t, err)
 			require.NotNil(t, tb)
 			require.Equal(t, ast.BlockCaption, tb.Kind)
@@ -229,7 +219,7 @@ func TestParseLayoutDirectives(t *testing.T) {
 		t.Run("block caption", func(t *testing.T) {
 			input := "caption\n  Line 1\n  Line 2\nend caption\n"
 			p := newParser(input)
-			tb, err := parseLayout(p)
+			tb, err := p.parseLayoutStatement()
 			require.NoError(t, err)
 			require.NotNil(t, tb)
 			require.Equal(t, ast.BlockCaption, tb.Kind)
@@ -241,7 +231,7 @@ func TestParseLayoutDirectives(t *testing.T) {
 		t.Run("single line title", func(t *testing.T) {
 			input := "title My Great Diagram\n"
 			p := newParser(input)
-			tb, err := parseLayout(p)
+			tb, err := p.parseLayoutStatement()
 			require.NoError(t, err)
 			require.NotNil(t, tb)
 			require.Equal(t, "My Great Diagram", p.ast.Title)
@@ -252,7 +242,7 @@ func TestParseLayoutDirectives(t *testing.T) {
 		t.Run("block title", func(t *testing.T) {
 			input := "title\n  Line 1\n  Line 2\nend title\n"
 			p := newParser(input)
-			tb, err := parseLayout(p)
+			tb, err := p.parseLayoutStatement()
 			require.NoError(t, err)
 			require.NotNil(t, tb)
 			require.Equal(t, "  Line 1\n  Line 2", p.ast.Title)
@@ -282,8 +272,7 @@ func TestParseLayoutDirectives(t *testing.T) {
 }
 `
 		p := newParser(input)
-		tok := p.stream.Emit()
-		cont, err := p.parseContainer(tok)
+		cont, err := p.parseContainer()
 		require.NoError(t, err)
 		require.NotNil(t, cont)
 		require.Len(t, cont.Statements, 2)
@@ -393,17 +382,7 @@ func TestParseLayoutDirectives_Errors(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			var (
-				tb  *ast.TextBlock
-				err error
-			)
-			tok := p.stream.Emit()
-			if keyword.Classify(tok.Literal) == keyword.Direction {
-				actualKwTok := p.stream.Emit()
-				tb, err = p.parseLayoutStatement(actualKwTok, &tok)
-			} else {
-				tb, err = p.parseLayoutStatement(tok, nil)
-			}
+			tb, err := p.parseLayoutStatement()
 			require.Nil(t, tb)
 			require.Error(t, err)
 			require.Contains(t, err.Error(), tc.errContains)
@@ -424,8 +403,7 @@ func TestParseLayoutDirectives_Recovery(t *testing.T) {
 			Dialect: dialect.NewGoDialect(),
 			ast:     &ast.Diagram{},
 		}
-		tok := p.stream.Emit()
-		cont, err := p.parseContainer(tok)
+		cont, err := p.parseContainer()
 		require.NoError(t, err)
 
 		require.NotNil(t, cont)

@@ -11,23 +11,20 @@ import (
 )
 
 func (p *Parser) parseRelationshipStyle() (*ast.RelationshipStyle, tokenizer.SourceSpan, error) {
+	p.stream.Emit() // #
 	relStyle := &ast.RelationshipStyle{}
 
 	tokenAfterHash := p.stream.PeekTokenAt(0)
-	if !p.stream.AssertAnyType(tokenizer.IDENTIFIER, tokenizer.NUMBER) {
+	if tokenAfterHash.Type != tokenizer.IDENTIFIER && tokenAfterHash.Type != tokenizer.NUMBER {
 		return relStyle, tokenAfterHash.Span, fmt.Errorf("unexpected token in style declaration: %s(%s)", tokenAfterHash.Type, tokenAfterHash.Literal)
 	}
 
 	// --- First item: may be a bare color ---
-	switch p.stream.PeekTokenAt(0).Literal {
+	switch tokenAfterHash.Literal {
 	case "back", "line", "text":
 	default:
 		// lines only allow simple colors
-		tok := p.stream.Emit()
-		if tok.Type != tokenizer.IDENTIFIER && tok.Type != tokenizer.NUMBER {
-			return relStyle, tok.Span, fmt.Errorf("expected identifier or a number for a line color value, got: %s(%s)", tok.Type, tok.Literal)
-		}
-		relStyle.LineColor = ast.FromToken(tok)
+		relStyle.LineColor = ast.FromToken(p.stream.Emit())
 
 		if _, ok := p.stream.TryConsumeType(tokenizer.SEMICOLON); !ok {
 			return relStyle, tokenizer.SourceSpan{}, nil
@@ -74,8 +71,7 @@ func (p *Parser) parseRelationshipStyle() (*ast.RelationshipStyle, tokenizer.Sou
 			return relStyle, peekTok.Span, errors.New("missing colon after specified color target")
 		}
 
-		colorTok := p.stream.Emit()
-		expr, err := p.parseColorExpr(colorTok)
+		expr, err := p.parseColorExpr()
 		if err != nil {
 			return relStyle, p.stream.LastSemanticToken().Span, err
 		}
@@ -110,12 +106,10 @@ func (p *Parser) mapTokenToDirection(tok tokenizer.Token) ast.DirectionKind {
 	}
 }
 
-func (p *Parser) parseRelationship(firstTargetTok tokenizer.Token) (*ast.Relationship, error) {
-	// Entry token is supposedly the first identifier
-	var err error
-	rel := &ast.Relationship{}
-	// Must not fail, guaranteed by the disambiguateIdent check
-	rel.LHS, err = p.parseTargetRef(firstTargetTok)
+func (p *Parser) parseRelationship() (rel *ast.Relationship, err error) {
+	defer p.syncOnError(&err)
+	rel = &ast.Relationship{}
+	rel.LHS, err = p.parseTargetRef()
 	if err != nil {
 		return nil, err
 	}
@@ -155,19 +149,19 @@ func (p *Parser) parseRelationship(firstTargetTok tokenizer.Token) (*ast.Relatio
 		return nil, NewParserError(nextTok, "Expected identifier or string after relationship")
 	}
 
-	rel.RHS, err = p.parseTargetRef(p.stream.Emit())
+	rel.RHS, err = p.parseTargetRef()
 	if err != nil {
 		return nil, err
 	}
 
-	if hashTok, ok := p.stream.TryConsumeType(tokenizer.HASH); ok {
-		mark := p.mark(hashTok)
+	if p.stream.AssertType(tokenizer.HASH) {
+		mark := p.mark(p.stream.PeekTokenAt(0))
 		style, _, err := p.parseRelationshipStyle()
-		style.Span = p.span(mark)
-		rel.Style = style
 		if err != nil {
 			return nil, err
 		}
+		style.Span = p.span(mark)
+		rel.Style = style
 	}
 
 	endingToken := p.stream.PeekTokenAt(0)
@@ -186,23 +180,25 @@ func (p *Parser) parseRelationship(firstTargetTok tokenizer.Token) (*ast.Relatio
 }
 
 func (p *Parser) parseArrowAttributes() (*ast.ArrowStyle, error) {
+	p.stream.Emit() // [
 	relStyle := &ast.ArrowStyle{}
 	for {
+		if p.atStatementEnd() {
+			return relStyle, NewParserError(p.stream.PeekTokenAt(0), "unexpected line terminator while parsing arrow attributes")
+		}
 		tok := p.stream.Emit()
 		switch tok.Type {
-		case tokenizer.EOF, tokenizer.NEWLINE:
-			return relStyle, NewParserError(tok, "unexpected line terminator while parsing arrow attributes")
 		case tokenizer.RBRACKET:
 			return relStyle, nil
 		case tokenizer.COMMA:
 			return relStyle, NewParserError(tok, "unexpected comma in arrow attributes")
 		case tokenizer.HASH:
-			tok := p.stream.Emit()
+			tok := p.stream.PeekTokenAt(0)
 			if tok.Type != tokenizer.IDENTIFIER && tok.Type != tokenizer.NUMBER {
 				return relStyle, NewParserErrorf(tok, "expected color token in arrow attribute, got: %s(%s)", tok.Type, tok.Literal)
 			}
 
-			relStyle.LineColor = ast.FromToken(tok)
+			relStyle.LineColor = ast.FromToken(p.stream.Emit())
 		case tokenizer.IDENTIFIER:
 			switch tok.Literal {
 			case "thickness":
@@ -238,7 +234,17 @@ func (p *Parser) parseArrowAttributes() (*ast.ArrowStyle, error) {
 
 func (p *Parser) parseArrowTokens(rel *ast.Relationship) error {
 	var sawDirection, sawAttrs, isLolipop bool
-	tok := p.stream.Emit()
+	tok := p.stream.PeekTokenAt(0)
+	if !isRelStartArrow(tok) {
+		return NewParserError(tok, "Unexpected token at the start of relationship definition")
+	}
+	if tok.Type == tokenizer.RBRACE {
+		body := p.stream.PeekTokenAt(1)
+		if body.Type != tokenizer.DOT && body.Type != tokenizer.DASH {
+			return NewParserError(tok, "Expected relationship before closing brace")
+		}
+	}
+	tok = p.stream.Emit()
 	switch tok.Type {
 	case tokenizer.LANGLE:
 		if pipeTok, ok := p.stream.TryConsumeType(tokenizer.PIPE); ok {
@@ -255,23 +261,16 @@ func (p *Parser) parseArrowTokens(rel *ast.Relationship) error {
 		isLolipop = true
 		rel.LArrow = rune(tok.Literal[0])
 	// position INDEPENDENT start and end tokens
-	case tokenizer.IDENTIFIER:
-		// special case for 'x' and 'o' in relationship
-		if tok.Literal != "x" && tok.Literal != "o" {
-			return NewParserError(tok, "Unexpected identifier in relationship definition")
-		}
-		fallthrough
-	case tokenizer.HASH, tokenizer.ASTERISK, tokenizer.PLUS, tokenizer.CARET:
+	case tokenizer.IDENTIFIER, tokenizer.HASH, tokenizer.ASTERISK, tokenizer.PLUS, tokenizer.CARET:
 		rel.LArrow = rune(tok.Literal[0])
-	case tokenizer.DOT, tokenizer.DASH: // so that encountering them doesn't cause an error
-	default:
-		return NewParserError(tok, "Unexpected token at the start of relationship definition")
 	}
 
 	if tok.Type != tokenizer.DOT && tok.Type != tokenizer.DASH {
-		tok = p.stream.Emit() // consume the asserted start token, if any
+		if p.atStatementEnd() {
+			return NewParserError(p.stream.PeekTokenAt(0), "Unexpected token as the relationship body")
+		}
+		tok = p.stream.Emit()
 	}
-
 	bodyTokType := tok.Type
 	var oppositeBodyTokType tokenizer.TokenType
 	switch bodyTokType {
@@ -358,15 +357,14 @@ func (p *Parser) parseArrowTokens(rel *ast.Relationship) error {
 				}
 			}
 			if !sawAttrs {
-				if lbracket, ok := p.stream.TryConsumeType(tokenizer.LBRACKET); ok {
+				if p.stream.AssertType(tokenizer.LBRACKET) {
 					sawAttrs = true
-					mark := p.mark(lbracket)
+					mark := p.mark(p.stream.PeekTokenAt(0))
 					// We have matched attribute container start
 					// after the body, now - parse the attributes
 
 					style, err := p.parseArrowAttributes()
-					var pe ParserError
-					if errors.As(err, &pe) {
+					if err != nil {
 						return err
 					}
 					style.Span = p.span(mark)

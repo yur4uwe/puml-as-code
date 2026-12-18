@@ -325,10 +325,10 @@ func TestParseContainer(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			tok := p.stream.Emit()
+			tok := p.stream.PeekTokenAt(0)
 			require.Equal(t, tc.kwType, keyword.Classify(tok.Literal))
 
-			got, err := p.parseContainer(tok)
+			got, err := p.parseContainer()
 			require.NoError(t, err)
 			require.NotNil(t, got)
 			testutil.SemanticEqual(t, tc.want, got)
@@ -387,10 +387,10 @@ func TestParseContainer_Errors(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			tok := p.stream.Emit()
+			tok := p.stream.PeekTokenAt(0)
 			require.Equal(t, tc.kwType, keyword.Classify(tok.Literal))
 
-			got, err := p.parseContainer(tok)
+			got, err := p.parseContainer()
 			if tc.want == nil {
 				require.Error(t, err)
 				require.Nil(t, got)
@@ -729,12 +729,12 @@ func TestParseContainer_Recovery(t *testing.T) {
 				ast:     &ast.Diagram{},
 			}
 
-			// 1. Consume and validate keyword
-			tok := p.stream.Emit()
+			// 1. Validate keyword
+			tok := p.stream.PeekTokenAt(0)
 			require.Equal(t, tc.kwType, keyword.Classify(tok.Literal))
 
 			// 2. Parse unit under test
-			got, err := p.parseContainer(tok)
+			got, err := p.parseContainer()
 			if err != nil {
 				require.Nil(t, got)
 				return
@@ -768,9 +768,9 @@ func TestParseContainer_Recovery(t *testing.T) {
 
 				// 5. Canary assertion: consume newline and parse subsequent statement
 				p.stream.Emit()
-				nextTok := p.stream.Emit()
+				nextTok := p.stream.PeekTokenAt(0)
 				require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
-				nextEnt, err := p.parseEntity(nextTok)
+				nextEnt, err := p.parseEntity()
 				require.NoError(t, err)
 				require.NotNil(t, nextEnt)
 				require.Equal(t, "NextClass", nextEnt.Identifier.EntityName())
@@ -814,8 +814,7 @@ func TestContainerStyle_Span(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			tok := p.stream.Emit()
-			got, err := p.parseContainer(tok)
+			got, err := p.parseContainer()
 			require.NoError(t, err)
 			require.NotNil(t, got)
 			require.NotNil(t, got.Style)

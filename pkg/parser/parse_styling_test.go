@@ -7,21 +7,13 @@ import (
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/parser/dialect"
 	"yur4uwe/pac/pkg/stream"
-	"yur4uwe/pac/pkg/tokenizer"
 )
 
-func newDirectParser(input string) (*Parser, tokenizer.Token) {
-	p := &Parser{
-		stream:  stream.NewTokenStream(input),
-		Dialect: dialect.NewGoDialect(),
-		ast:     &ast.Diagram{},
-	}
-	for {
-		tok := p.stream.Emit()
-		if tok.Type != tokenizer.NEWLINE {
-			return p, tok
-		}
-	}
+func newDirectParser(input string) *Parser {
+	p := NewParser(dialect.NewGoDialect())
+	p.stream = stream.NewTokenStream(input)
+	p.skipBlankLines()
+	return p
 }
 
 func newStyleParser(input string) (*Parser, Line) {

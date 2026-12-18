@@ -79,8 +79,7 @@ func TestParseIncludeDirectives(t *testing.T) {
 			}
 			l := p.EmitNonEmptyLine()
 			l.Emit()
-			nameTok := l.Emit()
-			got, _ := parseIncludeDirectiveL(&l, nameTok)
+			got, _ := parseIncludeDirectiveL(&l)
 
 			require.False(t, p.ast.HasErrors())
 			require.NotNil(t, got)
@@ -113,16 +112,13 @@ func TestParseDirectiveRecovery(t *testing.T) {
 			Dialect: dialect.NewGoDialect(),
 			ast:     &ast.Diagram{},
 		}
-		exclTok := p.stream.Emit()
-		got, err := p.parseDirective(exclTok)
+		got, err := p.parseDirective()
 
 		require.Error(t, err)
 		require.Nil(t, got)
 
-		p.syncToLineEnd()
 		p.stream.TryConsumeType(tokenizer.NEWLINE)
-		userTok := p.stream.Emit()
-		userEnt, err := p.parseEntity(userTok)
+		userEnt, err := p.parseEntity()
 		require.NoError(t, err)
 		require.NotNil(t, userEnt)
 		require.Equal(t, "User", userEnt.Identifier.EntityName())
@@ -141,10 +137,8 @@ func TestParseDirectiveRecovery(t *testing.T) {
 		require.Error(t, err)
 		require.Nil(t, got)
 
-		p.syncToLineEnd()
 		p.stream.TryConsumeType(tokenizer.NEWLINE)
-		orderTok := p.stream.Emit()
-		orderEnt, err := p.parseEntity(orderTok)
+		orderEnt, err := p.parseEntity()
 		require.NoError(t, err)
 		require.NotNil(t, orderEnt)
 		require.Equal(t, "Order", orderEnt.Identifier.EntityName())

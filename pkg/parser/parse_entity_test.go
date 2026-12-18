@@ -197,10 +197,10 @@ func TestParseEntity(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			tok := p.stream.Emit()
+			tok := p.stream.PeekTokenAt(0)
 			require.Equal(t, tc.kwType, keyword.Classify(tok.Literal))
 
-			got, err := p.parseEntity(tok)
+			got, err := p.parseEntity()
 			require.NoError(t, err)
 			require.NotNil(t, got)
 
@@ -346,10 +346,10 @@ func TestParseEntity_Errors(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			tok := p.stream.Emit()
+			tok := p.stream.PeekTokenAt(0)
 			require.Equal(t, keyword.Class, keyword.Classify(tok.Literal))
 
-			got, err := p.parseEntity(tok)
+			got, err := p.parseEntity()
 			if tc.want == nil {
 				require.Error(t, err)
 				require.Nil(t, got)
@@ -586,10 +586,10 @@ func TestParseEntity_Recovery(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			tok := p.stream.Emit()
+			tok := p.stream.PeekTokenAt(0)
 			require.Equal(t, keyword.Class, keyword.Classify(tok.Literal))
 
-			got, err := p.parseEntity(tok)
+			got, err := p.parseEntity()
 			if err != nil {
 				require.Nil(t, got)
 				return
@@ -618,9 +618,9 @@ func TestParseEntity_Recovery(t *testing.T) {
 
 				// Consume newline and verify the subsequent statement parses cleanly
 				p.stream.Emit()
-				nextTok := p.stream.Emit()
+				nextTok := p.stream.PeekTokenAt(0)
 				require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
-				nextEnt, err := p.parseEntity(nextTok)
+				nextEnt, err := p.parseEntity()
 				require.NoError(t, err)
 				require.NotNil(t, nextEnt)
 				require.Equal(t, "NextClass", nextEnt.Identifier.EntityName())
@@ -762,24 +762,12 @@ func TestParseFieldOrMethod(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 			}
 
-			var entryTok tokenizer.Token
-			var mod *string
-			vis := ast.VisibilityUnknown
-
-			if tc.entryType == tokenizer.LBRACE {
-				m, err := p.tryReadModifier()
-				require.NoError(t, err)
-				mod = &m
-				entryTok = tokenizer.Token{Type: tokenizer.LBRACE}
-			} else {
-				entryTok = p.stream.Emit()
-				require.Equal(t, tc.entryType, entryTok.Type)
-				if entryTok.Type == tokenizer.IDENTIFIER {
-					require.Equal(t, tc.initialName, entryTok.Literal)
-				}
+			entryTok := p.stream.PeekTokenAt(0)
+			require.Equal(t, tc.entryType, entryTok.Type)
+			if entryTok.Type == tokenizer.IDENTIFIER {
+				require.Equal(t, tc.initialName, entryTok.Literal)
 			}
-
-			got, err := p.parseFieldOrMethod(mod, vis, entryTok)
+			got, err := p.parseFieldOrMethod()
 			if tc.expectErr {
 				require.Error(t, err)
 			} else {
@@ -918,11 +906,8 @@ func TestParseInlineMember(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			tok := p.stream.Emit()
-			for tok.Type == tokenizer.NEWLINE {
-				tok = p.stream.Emit()
-			}
-			got, err := p.parseInlineMember(tok)
+			p.skipBlankLines()
+			got, err := p.parseInlineMember()
 			require.NoError(t, err, "unexpected error: %s", err)
 			member, ok := got.(*ast.InlineMember)
 			require.True(t, ok, "expected inline member but got %T", got)
@@ -982,11 +967,8 @@ func TestParseInlineMember_Errors(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			tok := p.stream.Emit()
-			for tok.Type == tokenizer.NEWLINE {
-				tok = p.stream.Emit()
-			}
-			got, err := p.parseInlineMember(tok)
+			p.skipBlankLines()
+			got, err := p.parseInlineMember()
 			require.NoError(t, err)
 			require.NotNil(t, got)
 			im, ok := got.(*ast.InlineMember)
@@ -1009,8 +991,7 @@ func TestParseInlineMember_Recovery(t *testing.T) {
 			Dialect: dialect.NewGoDialect(),
 			ast:     &ast.Diagram{},
 		}
-		tok := p.stream.Emit()
-		got, err := p.parseInlineMember(tok)
+		got, err := p.parseInlineMember()
 		require.NoError(t, err)
 		require.NotNil(t, got)
 
@@ -1027,8 +1008,7 @@ func TestParseInlineMember_Recovery(t *testing.T) {
 
 		// Consume newline and verify the subsequent statement parses cleanly
 		p.stream.Emit()
-		nextTok := p.stream.Emit()
-		nextGot, err := p.parseInlineMember(nextTok)
+		nextGot, err := p.parseInlineMember()
 		require.NoError(t, err)
 		require.NotNil(t, nextGot)
 
@@ -1050,8 +1030,7 @@ func TestParseInlineMember_Recovery(t *testing.T) {
 			Dialect: dialect.NewGoDialect(),
 			ast:     &ast.Diagram{},
 		}
-		tok := p.stream.Emit()
-		cont, err := p.parseContainer(tok)
+		cont, err := p.parseContainer()
 		require.NoError(t, err)
 
 		require.NotNil(t, cont)
@@ -1082,8 +1061,7 @@ func TestParseInlineMember_Recovery(t *testing.T) {
 			Dialect: dialect.NewGoDialect(),
 			ast:     &ast.Diagram{},
 		}
-		tok := p.stream.Emit()
-		got, err := p.parseInlineMember(tok)
+		got, err := p.parseInlineMember()
 		require.NoError(t, err)
 		require.NotNil(t, got)
 
@@ -1100,9 +1078,9 @@ func TestParseInlineMember_Recovery(t *testing.T) {
 
 		// Consume newline and verify the subsequent statement parses cleanly
 		p.stream.Emit()
-		nextTok := p.stream.Emit()
+		nextTok := p.stream.PeekTokenAt(0)
 		require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
-		nextEnt, err := p.parseEntity(nextTok)
+		nextEnt, err := p.parseEntity()
 		require.NoError(t, err)
 		require.NotNil(t, nextEnt)
 		require.Equal(t, "Order", nextEnt.Identifier.EntityName())
@@ -1116,8 +1094,7 @@ func TestParseInlineMember_Recovery(t *testing.T) {
 			Dialect: dialect.NewGoDialect(),
 			ast:     &ast.Diagram{},
 		}
-		tok := p.stream.Emit()
-		got, err := p.parseInlineMember(tok)
+		got, err := p.parseInlineMember()
 		require.NoError(t, err)
 		require.NotNil(t, got)
 
@@ -1134,9 +1111,9 @@ func TestParseInlineMember_Recovery(t *testing.T) {
 
 		// Consume newline and verify the subsequent statement parses cleanly
 		p.stream.Emit()
-		nextTok := p.stream.Emit()
+		nextTok := p.stream.PeekTokenAt(0)
 		require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
-		nextEnt, err := p.parseEntity(nextTok)
+		nextEnt, err := p.parseEntity()
 		require.NoError(t, err)
 		require.NotNil(t, nextEnt)
 		require.Equal(t, "Server", nextEnt.Identifier.EntityName())
@@ -1183,8 +1160,7 @@ func TestParseEntityAndContainerTags(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			tok := p.stream.Emit()
-			got, err := p.parseEntity(tok)
+			got, err := p.parseEntity()
 			require.NoError(t, err)
 			require.NotNil(t, got)
 			testutil.SemanticEqual(t, tc.wantStereo, got.Stereotype)
@@ -1243,8 +1219,7 @@ func TestEntityStyle_Span(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			tok := p.stream.Emit()
-			got, err := p.parseEntity(tok)
+			got, err := p.parseEntity()
 			require.NoError(t, err)
 			require.NotNil(t, got)
 			require.NotNil(t, got.Style)

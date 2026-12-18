@@ -12,19 +12,19 @@ import (
 )
 
 func (p *Parser) parseEntityStyle() (*ast.EntityStyle, tokenizer.SourceSpan, error) {
+	p.stream.Emit() // #
 	entStyle := &ast.EntityStyle{}
 
 	tokenAfterHash := p.stream.PeekTokenAt(0)
-	if !p.stream.AssertAnyType(tokenizer.IDENTIFIER, tokenizer.NUMBER) {
+	if tokenAfterHash.Type != tokenizer.IDENTIFIER && tokenAfterHash.Type != tokenizer.NUMBER {
 		goto trailingLine
 	}
 
 	// First item: bare background color without a target
-	switch p.stream.PeekTokenAt(0).Literal {
+	switch tokenAfterHash.Literal {
 	case "back", "header", "line", "text":
 	default:
-		tok := p.stream.Emit()
-		bg, err := p.parseColorExpr(tok)
+		bg, err := p.parseColorExpr()
 		if err != nil {
 			return entStyle, p.stream.LastSemanticToken().Span, err
 		}
@@ -75,8 +75,7 @@ func (p *Parser) parseEntityStyle() (*ast.EntityStyle, tokenizer.SourceSpan, err
 			return entStyle, peekTok.Span, errors.New("missing colon after specified color target")
 		}
 
-		colorTok := p.stream.Emit()
-		expr, err := p.parseColorExpr(colorTok)
+		expr, err := p.parseColorExpr()
 		if err != nil {
 			return entStyle, p.stream.LastSemanticToken().Span, err
 		}
@@ -122,12 +121,12 @@ trailingLine:
 			}
 		}
 
-		lineColorTok := p.stream.Emit()
+		lineColorTok := p.stream.PeekTokenAt(0)
 		if lineColorTok.Type != tokenizer.IDENTIFIER && lineColorTok.Type != tokenizer.NUMBER {
 			return entStyle, lineColorTok.Span, fmt.Errorf("unexpected token describing line color: %s(%s)", lineColorTok.Type, lineColorTok.Literal)
 		}
 
-		entStyle.LineColor = ast.FromToken(lineColorTok)
+		entStyle.LineColor = ast.FromToken(p.stream.Emit())
 		return entStyle, tokenizer.SourceSpan{}, nil
 	}
 
@@ -140,20 +139,24 @@ trailingLine:
 	return entStyle, tokenizer.SourceSpan{}, nil
 }
 
-func (p *Parser) setAliasAndName(ent *ast.Entity, nameOrAlias tokenizer.Token) error {
+func (p *Parser) setAliasAndName(ent *ast.Entity) error {
+	nameOrAlias := p.stream.PeekTokenAt(0)
 	switch nameOrAlias.Type {
 	case tokenizer.STRING:
 		if !ent.Alias.IsZero() {
 			return NewParserError(nameOrAlias, "entity alias already set")
 		}
-		ent.Alias = ast.IdentFromToken(nameOrAlias)
+		ent.Alias = ast.IdentFromToken(p.stream.Emit())
 		return nil
 	case tokenizer.IDENTIFIER:
 		if !ent.Identifier.Name.IsZero() {
 			return NewParserError(nameOrAlias, "entity name already set")
 		}
-		targetRef, err := p.parseTargetRef(nameOrAlias)
-		if err != nil || targetRef.Member != nil {
+		targetRef, err := p.parseTargetRef()
+		if err != nil {
+			return err
+		}
+		if targetRef.Member != nil {
 			return NewParserErrorAtIdent(targetRef.Name, "entity name contains unexpected member")
 		}
 		ent.Identifier = targetRef
@@ -167,15 +170,12 @@ func (p *Parser) parseEntityHeader(ent *ast.Entity) error {
 	// Unexpectedly, class and other entity definitions have very strict syntax:
 	// class <entity name> as <entity alias> <generics> <stereotype> <styles> <body>
 
-	identTok := p.stream.Emit()
-	err := p.setAliasAndName(ent, identTok)
-	if err != nil {
+	if err := p.setAliasAndName(ent); err != nil {
 		return err
 	}
 
 	if _, hasAlias := p.stream.TryConsumeKW(keyword.Alias); hasAlias {
-		secondIdentTok := p.stream.Emit()
-		if err := p.setAliasAndName(ent, secondIdentTok); err != nil {
+		if err := p.setAliasAndName(ent); err != nil {
 			return err
 		}
 	}
@@ -219,29 +219,29 @@ func (p *Parser) parseEntityHeader(ent *ast.Entity) error {
 		ent.Tags = postTags
 	}
 
-	if hashTok, ok := p.stream.TryConsumeType(tokenizer.HASH); ok {
-		mark := p.mark(hashTok)
+	if p.stream.AssertType(tokenizer.HASH) {
+		mark := p.mark(p.stream.PeekTokenAt(0))
 		style, _, err := p.parseEntityStyle()
-		style.Span = p.span(mark)
-		ent.Style = style
 		if err != nil {
 			return err
 		}
+		style.Span = p.span(mark)
+		ent.Style = style
 	}
 
 	return nil
 }
 
-// tok is the kind of an entity (class, interface, struct, enum, etc.)
-func (p *Parser) parseEntity(tok tokenizer.Token) (*ast.Entity, error) {
-	ent := &ast.Entity{
-		Kind: p.mapTokenToEntityKind(tok),
+func (p *Parser) parseEntity() (*ast.Entity, error) {
+	vis := mapTokenToVisibility(p.stream.PeekTokenAt(0).Type)
+	if vis != ast.VisibilityUnknown {
+		p.stream.Emit()
 	}
-
+	ent := &ast.Entity{Kind: p.mapTokenToEntityKind(p.stream.Emit()), Visibility: vis}
 	if err := p.parseEntityHeader(ent); err != nil {
+		p.syncToLineOrBlockEnd()
 		return nil, err
 	}
-
 	lbraceTok, ok := p.stream.TryConsumeType(tokenizer.LBRACE)
 	if !ok {
 		// No body, return entity as is

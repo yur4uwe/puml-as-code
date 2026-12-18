@@ -206,7 +206,7 @@ func TestParseNote(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			tok := p.stream.Emit()
+			tok := p.stream.PeekTokenAt(0)
 			require.Equal(t, keyword.Note, keyword.Classify(tok.Literal), "First token must be 'note' for test input: %q", tc.input)
 
 			got, err := p.parseNote()
@@ -468,7 +468,7 @@ func TestParseNote_Errors(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			tok := p.stream.Emit()
+			tok := p.stream.PeekTokenAt(0)
 			require.Equal(t, keyword.Note, keyword.Classify(tok.Literal))
 
 			got, err := p.parseNote()
@@ -646,7 +646,7 @@ func TestParseNote_Recovery(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			tok := p.stream.Emit()
+			tok := p.stream.PeekTokenAt(0)
 			require.Equal(t, keyword.Note, keyword.Classify(tok.Literal))
 
 			got, err := p.parseNote()
@@ -669,9 +669,9 @@ func TestParseNote_Recovery(t *testing.T) {
 			}
 
 			// Canary assertion: next token must parse cleanly as NextClass
-			nextTok := p.stream.Emit()
+			nextTok := p.stream.PeekTokenAt(0)
 			require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
-			nextEnt, err := p.parseEntity(nextTok)
+			nextEnt, err := p.parseEntity()
 			require.NoError(t, err)
 			require.NotNil(t, nextEnt)
 			require.Equal(t, "NextClass", nextEnt.Identifier.EntityName())
@@ -771,7 +771,6 @@ func TestNoteStyle_Span(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			p.stream.Emit() // consume 'note'
 			noteStmt, err := p.parseNote()
 			require.NoError(t, err)
 			note := noteStmt.(*ast.Note)

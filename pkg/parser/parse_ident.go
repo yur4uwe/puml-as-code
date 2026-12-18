@@ -26,37 +26,48 @@ func isRelStartArrow(tok tokenizer.Token) bool {
 func (p *Parser) disambiguateIdent() (ast.Statement, error) {
 	prev := p.stream.PeekTokenAt(0)
 	offset := 1
-	next := p.stream.PeekTokenAt(offset)
-	for areAdjacent(prev, next) {
-		count, ok := p.stream.MatchPackageSeparatorAt(offset)
-		if !ok {
+	var directions []tokenizer.Token
+	for {
+		n := p.matchQualifiedPartAt(prev, offset)
+		if n == 0 {
 			break
 		}
-		part := p.stream.PeekTokenAt(offset + count)
-		if part.Type != tokenizer.IDENTIFIER || !areAdjacent(p.stream.PeekTokenAt(offset+count-1), part) {
-			break
-		}
-		switch part.Literal {
+		offset += n
+		prev = p.stream.PeekTokenAt(offset - 1)
+		switch prev.Literal {
 		case "left", "right", "up", "down":
-			p.recordWarningf(part, nil, "%q has no effect on relationship", part.Literal)
+			directions = append(directions, prev)
 		}
-		offset += count + 1
-		prev, next = part, p.stream.PeekTokenAt(offset)
 	}
-
-	switch {
-	case isRelStartArrow(next):
-		return p.parseRelationship(p.stream.Emit())
-	case next.Type == tokenizer.COLON:
-		if p.stream.PeekTokenAt(offset+1).Type == tokenizer.COLON {
-			return p.parseRelationship(p.stream.Emit())
+	next := p.stream.PeekTokenAt(offset)
+	if next.Type == tokenizer.COLON && p.stream.PeekTokenAt(offset+1).Type != tokenizer.COLON {
+		return p.parseInlineMember()
+	}
+	// A qualified target without a single colon commits to relationship syntax.
+	for _, dir := range directions {
+		p.recordWarningf(dir, nil, "%q has no effect on relationship", dir.Literal)
+	}
+	if offset == 1 {
+		switch next.Type {
+		case tokenizer.LANGLE:
+			if p.stream.PeekTokenAt(2).Type == tokenizer.LANGLE {
+				return nil, nil // hide <<stereotype>>
+			}
+		case tokenizer.DOT:
+			if p.stream.PeekTokenAt(2).Type == tokenizer.NUMBER {
+				return nil, nil // scale .5
+			}
 		}
-		return p.parseInlineMember(p.stream.Emit())
+	}
+	switch {
+	case isRelStartArrow(next), next.Type == tokenizer.COLON:
+		return p.parseRelationship()
 	case offset > 1:
 		if next.Type != tokenizer.STRING {
+			p.syncToLineOrBlockEnd()
 			return nil, identError(prev, next, "expected relationship arrow or ':' after qualified target")
 		}
-		return p.parseRelationship(p.stream.Emit())
+		return p.parseRelationship()
 	case next.Type == tokenizer.STRING:
 		// Distinguish multiplicity from a quoted declaration with generics,
 		// a stereotype or a color.
@@ -66,20 +77,21 @@ func (p *Parser) disambiguateIdent() (ast.Statement, error) {
 			tok := p.stream.PeekTokenAt(offset + 2)
 			switch tok.Type {
 			case tokenizer.PIPE, tokenizer.DOT, tokenizer.DASH:
-				return p.parseRelationship(p.stream.Emit())
+				return p.parseRelationship()
 			case tokenizer.LANGLE, tokenizer.IDENTIFIER:
 				return nil, nil
 			default:
+				p.syncToLineOrBlockEnd()
 				return nil, identError(after, tok, "must be either relationship continuation or generic identifier")
 			}
 		case tokenizer.HASH:
 			tok := p.stream.PeekTokenAt(offset + 2)
 			if tok.Type == tokenizer.DASH || tok.Type == tokenizer.DOT {
-				return p.parseRelationship(p.stream.Emit())
+				return p.parseRelationship()
 			}
 		default:
 			if isRelStartArrow(after) {
-				return p.parseRelationship(p.stream.Emit())
+				return p.parseRelationship()
 			}
 		}
 	}

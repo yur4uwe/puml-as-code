@@ -9,36 +9,42 @@ import (
 
 func parseDirectiveL(l *Line) (ast.Statement, error) {
 	exclTok, _ := l.TryConsumeType(tokenizer.EXCLAMATION)
-	dirNameTok, _ := l.TryConsumeType(tokenizer.IDENTIFIER)
+	dirNameTok := l.Peek()
+	if dirNameTok.Type != tokenizer.IDENTIFIER {
+		return nil, NewParserError(dirNameTok, "Expected directive name")
+	}
 	if !areAdjacent(exclTok, dirNameTok) {
 		return nil, NewParserError(dirNameTok, "Expected directive name right after !")
 	}
 
 	if strings.HasPrefix(dirNameTok.Literal, "include") {
-		return parseIncludeDirectiveL(l, dirNameTok)
+		return parseIncludeDirectiveL(l)
 	}
 
 	return nil, NewParserError(dirNameTok, "directives other than '!include' are unsupported at the moment")
 }
 
-func (p *Parser) parseDirective(tokExcl tokenizer.Token) (ast.Statement, error) {
-	directiveNameTok, ok := p.stream.TryConsumeType(tokenizer.IDENTIFIER)
-	if !ok {
+func (p *Parser) parseDirective() (stmt ast.Statement, err error) {
+	defer p.syncOnError(&err)
+	tokExcl := p.stream.Emit()
+	directiveNameTok := p.stream.PeekTokenAt(0)
+	if directiveNameTok.Type != tokenizer.IDENTIFIER {
 		return nil, NewParserError(p.stream.PeekTokenAt(0), "Expected directive name")
 	}
 
-	if directiveNameTok.Span.Start.Offset != tokExcl.Span.Start.Offset+1 {
+	if !areAdjacent(tokExcl, directiveNameTok) {
 		return nil, NewParserError(directiveNameTok, "Expected directive name right after !")
 	}
 
 	if strings.HasPrefix(directiveNameTok.Literal, "include") {
-		return p.parseIncludeDirective(directiveNameTok)
+		return p.parseIncludeDirective()
 	}
 
 	return nil, NewParserError(directiveNameTok, "directives other than '!include' are unsupported at the moment")
 }
 
-func parseIncludeDirectiveL(l *Line, nameTok tokenizer.Token) (*ast.IncludeDirective, error) {
+func parseIncludeDirectiveL(l *Line) (*ast.IncludeDirective, error) {
+	nameTok := l.Emit()
 	var kind ast.IncludeKind
 	switch nameTok.Literal {
 	case "include_many":
@@ -67,7 +73,8 @@ func parseIncludeDirectiveL(l *Line, nameTok tokenizer.Token) (*ast.IncludeDirec
 	return dir, nil
 }
 
-func (p *Parser) parseIncludeDirective(tok tokenizer.Token) (*ast.IncludeDirective, error) {
+func (p *Parser) parseIncludeDirective() (*ast.IncludeDirective, error) {
+	tok := p.stream.Emit()
 	var kind ast.IncludeKind
 	switch tok.Literal {
 	case "include_many":

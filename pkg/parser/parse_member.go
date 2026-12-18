@@ -20,12 +20,6 @@ func (p *Parser) routeEntityMember(tok tokenizer.Token) ast.Member {
 		return member
 	}
 
-	p.syncToLineOrBlockEnd()
-	if !p.stream.AssertType(tokenizer.EOF) && !p.isEndMarker() && !p.stream.AssertType(tokenizer.RBRACE) {
-		if p.stream.LastSemanticToken().Span.End.Offset < tok.Span.End.Offset {
-			p.stream.Emit()
-		}
-	}
 	span := p.span(memberMark)
 
 	diagst := &ast.Diagnostic{
@@ -50,85 +44,30 @@ func (p *Parser) routeEntityMember(tok tokenizer.Token) ast.Member {
 	return badMember
 }
 
-func (p *Parser) parseEntityMember() (ast.Member, error) {
-	var member ast.Member
-	var err error
-
-	// Modifiers and separators precede the switch to not mistake -- separator and '-' for visibility
-	// PLAN: rewrite the class separator to use the same logic as members,
-	// just make them assert on extracted token slice
-	if member, err = p.tryReadClassSeparator(); err == nil {
-		return member, nil
+func (p *Parser) parseEntityMember() (member ast.Member, err error) {
+	defer p.syncOnError(&err)
+	if sep, err := p.tryReadClassSeparator(); err != stream.ErrStartMarkerNotFound {
+		return sep, err
 	}
-
-	vis := ast.VisibilityUnknown
-	if mod, err := p.tryReadModifier(); err == nil {
-		// Handle scope modifiers
-		member, err = p.parseFieldOrMethod(&mod, vis, unamb(tokenizer.LBRACE))
-		if err != nil {
-			return nil, err
-		}
-		return member, nil
-	} else if err != stream.ErrStartMarkerNotFound {
-		// Ignore the particular error because of the reasons above
-		return nil, err
-	}
-
-	tok := p.stream.Emit()
+	tok := p.stream.PeekTokenAt(0)
 	switch tok.Type {
-	case tokenizer.RBRACE:
-		// It shouldn't arrive here, but just in case
-		return nil, nil
-	case tokenizer.DASH, tokenizer.TILDE, tokenizer.HASH, tokenizer.PLUS:
-		vis = mapTokenToVisibility(tok.Type)
-	case tokenizer.IDENTIFIER:
-		// simply to not error out
-	case tokenizer.NEWLINE:
-		// We encountered a comment
-		// We should retry the whole loop
+	case tokenizer.DASH, tokenizer.TILDE, tokenizer.HASH, tokenizer.PLUS, tokenizer.IDENTIFIER, tokenizer.LBRACE:
+		return p.parseFieldOrMethod()
 	default:
 		return nil, NewParserError(tok, "Unexpected token in entity body")
 	}
-	return p.parseFieldOrMethod(nil, vis, tok)
 }
 
-// Can be either a field or a method
-// but start with a field as either start the same
-//
-// Returns the parsed field or method, must be asserted to be a field or method
-func (p *Parser) parseFieldOrMethod(mod *string, vis ast.VisibilityKind, entryTok tokenizer.Token) (ast.Member, error) {
-	// Can enter this function with one of:
-	// - Name
-	// - Visibility
-	// - Modifier
-	// It makes the parsing of the field or method easier
-	// NOTE: Modifier can be in any position, but visibility can only be before the name
-
-	// This flag is used to determine if we can encounter visibility token
+func (p *Parser) parseFieldOrMethod() (ast.Member, error) {
+	entryTok := p.stream.PeekTokenAt(0)
+	vis := ast.VisibilityUnknown
 	canEncounterVisibility := true
 	mustBeField := false
 	mustBeMethod := false
 	containsLParen := false
 	var mods []string = nil
 
-	if mod != nil {
-		switch *mod {
-		case "method":
-			mustBeMethod = true
-		case "field":
-			mustBeField = true
-		}
-		mods = append(mods, *mod)
-	}
-
-	if vis != ast.VisibilityUnknown {
-		canEncounterVisibility = false
-	}
-
 	entry := make([]tokenizer.Token, 0, 10)
-	if entryTok.Type == tokenizer.IDENTIFIER {
-		entry = append(entry, entryTok)
-	}
 
 outer:
 	for {
@@ -146,7 +85,7 @@ outer:
 			return nil, err
 		}
 
-		if p.stream.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF) {
+		if p.atStatementEnd() {
 			break outer
 		}
 
@@ -196,8 +135,8 @@ outer:
 	}
 }
 
-func (p *Parser) parseInlineMember(firstTok tokenizer.Token) (ast.Statement, error) {
-	targetRef := p.parseQualifiedName(firstTok)
+func (p *Parser) parseInlineMember() (ast.Statement, error) {
+	targetRef := p.parseQualifiedName()
 	im := &ast.InlineMember{
 		Target: targetRef,
 	}
@@ -205,34 +144,18 @@ func (p *Parser) parseInlineMember(firstTok tokenizer.Token) (ast.Statement, err
 	if _, ok := p.stream.TryConsumeType(tokenizer.COLON); !ok {
 		nextTok := p.stream.PeekTokenAt(0)
 		p.recordError(nextTok, im, "Expected ':' after entity identifier for inline member declaration")
-		p.syncToLineEnd()
+		p.syncToLineOrBlockEnd()
 		return im, nil
 	}
 
 	entryTok := p.stream.PeekTokenAt(0)
-	vis := ast.VisibilityUnknown
-	var mod *string = nil
-	switch entryTok.Type {
-	case tokenizer.DASH, tokenizer.TILDE, tokenizer.HASH, tokenizer.PLUS:
-		p.stream.Emit()
-		vis = mapTokenToVisibility(entryTok.Type)
-	case tokenizer.LBRACE:
-		m, err := p.tryReadModifier()
-		if err == nil {
-			mod = &m
-			break
-		}
-		fallthrough
-	case tokenizer.IDENTIFIER:
-		p.stream.Emit()
-	}
 	memberMark := p.mark(entryTok)
-	member, err := p.parseFieldOrMethod(mod, vis, entryTok)
+	member, err := p.parseFieldOrMethod()
 	if err != nil {
 		p.ast.RecordError(
 			err, p.span(memberMark), im,
 		)
-		p.syncToLineEnd()
+		p.syncToLineOrBlockEnd()
 		return im, nil
 	}
 	p.stream.EmitCommentToks()

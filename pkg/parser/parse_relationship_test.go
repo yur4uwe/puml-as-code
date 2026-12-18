@@ -817,9 +817,7 @@ func TestParseRelationship_Valid(t *testing.T) {
 			p := Parser{
 				stream: stream.NewTokenStream(tc.input),
 			}
-			firstTok := p.stream.Emit()
-
-			rel, err := p.parseRelationship(firstTok)
+			rel, err := p.parseRelationship()
 			require.NoError(t, err)
 			testutil.SemanticEqual(t, tc.want, rel)
 		})
@@ -1239,8 +1237,7 @@ func TestParseRelationship_Invalid(t *testing.T) {
 				stream:  stream.NewTokenStream(tc.input),
 				ast:     &ast.Diagram{},
 			}
-			firstTok := p.stream.Emit()
-			rel, err := p.parseRelationship(firstTok)
+			rel, err := p.parseRelationship()
 			if tc.name == "invalid multiplicity syntax emits info diagnostic and continues" {
 				require.NoError(t, err)
 				testutil.SemanticEqual(t, tc.want, rel)
@@ -1306,8 +1303,7 @@ func TestParseTargetRef(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			firstTok := p.stream.Emit()
-			got, err := p.parseTargetRef(firstTok)
+			got, err := p.parseTargetRef()
 			require.NoError(t, err)
 			testutil.SemanticEqual(t, tc.want, got)
 		})
@@ -1359,8 +1355,7 @@ func TestRelationshipStyle_Span(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			tok := p.stream.Emit()
-			got, err := p.parseRelationship(tok)
+			got, err := p.parseRelationship()
 			require.NoError(t, err)
 			require.NotNil(t, got)
 			require.NotNil(t, got.Style)
@@ -1400,8 +1395,7 @@ func TestArrowStyle_Span(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			tok := p.stream.Emit()
-			got, err := p.parseRelationship(tok)
+			got, err := p.parseRelationship()
 			require.NoError(t, err)
 			require.NotNil(t, got)
 			require.NotNil(t, got.ArrowStyle)
@@ -1418,8 +1412,7 @@ func TestRelationship_BothArrowStyleAndTrailingStyle(t *testing.T) {
 		Dialect: dialect.NewGoDialect(),
 		ast:     &ast.Diagram{},
 	}
-	tok := p.stream.Emit()
-	got, err := p.parseRelationship(tok)
+	got, err := p.parseRelationship()
 	require.NoError(t, err)
 	require.NotNil(t, got)
 

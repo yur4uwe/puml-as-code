@@ -1,14 +1,37 @@
 package parser
 
 import (
+	"strings"
 	"testing"
 
 	"yur4uwe/pac/internal/testutil"
 	"yur4uwe/pac/pkg/parser/ast"
-	"yur4uwe/pac/pkg/stream"
+	"yur4uwe/pac/pkg/tokenizer"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestScaleErrorPreservesNextStatement(t *testing.T) {
+	for _, input := range []string{
+		"scale", "scale max", "scale max 200", "scale ? extra", "scale 200 ? extra",
+		"scale max 2/3", "scale max 1.5 width", "scale 200x100 width", "scale 200x 100 extra", "scale 1E3",
+	} {
+		t.Run(input, func(t *testing.T) {
+			p := newDirectParser(input + "\nclass Next")
+			stmt, err := p.parseDiagramStatement()
+			require.Error(t, err)
+			require.Nil(t, stmt)
+			if i := strings.IndexByte(input, '?'); i >= 0 {
+				require.Equal(t, uint(i), err.(ParserError).Span.Start.Offset)
+			}
+			require.True(t, p.stream.AssertType(tokenizer.NEWLINE))
+			p.skipBlankLines()
+			next, err := p.parseDiagramStatement()
+			require.NoError(t, err)
+			require.Equal(t, "Next", next.(*ast.Entity).Identifier.EntityName())
+		})
+	}
+}
 
 func TestParseScaleCommand_Valid(t *testing.T) {
 	tests := []struct {
@@ -111,16 +134,16 @@ func TestParseScaleCommand_Valid(t *testing.T) {
 		{name: "leading zeros", input: "scale 007", want: ast.ScaleCommand{Lhs: "007"}},
 		{name: "zero width", input: "scale 0 width", want: ast.ScaleCommand{Lhs: "0", Unit: "width"}},
 		{name: "spaced box", input: "scale 200 * 100", want: ast.ScaleCommand{Lhs: "200", Sep: "*", Rhs: "100"}},
+		{name: "spaced x", input: "scale 200 x 100", want: ast.ScaleCommand{Lhs: "200", Sep: "x", Rhs: "100"}},
+		{name: "integral decimal", input: "scale 1.00", want: ast.ScaleCommand{Lhs: "1.00"}},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{
-				stream: stream.NewTokenStream(tc.input),
-			}
-			p.stream.Emit()
-			got, err := p.parseScale()
+			l := LineFromText(tc.input)
+			got, err := parseScale(l)
 			require.NoError(t, err)
+			require.Zero(t, l.cursor)
 			testutil.SemanticEqual(t, tc.want, got)
 		})
 	}
@@ -146,18 +169,25 @@ func TestParseScaleCommand_Errors(t *testing.T) {
 		{name: "binary", input: "scale 0b11 width"},
 		{name: "max integer", input: "scale max 200"},
 		{name: "max decimal", input: "scale max 1.5"},
+		{name: "max decimal unit", input: "scale max 1.5 width"},
+		{name: "max fraction", input: "scale max 2/3"},
+		{name: "compact box with unit", input: "scale 200x100 width"},
+		{name: "trailing box tokens", input: "scale 200x 100 extra"},
+		{name: "uppercase scientific", input: "scale 1E3"},
+		{name: "decimal width", input: "scale 1.5 x 2"},
+		{name: "decimal denominator", input: "scale 2/1.5"},
+		{name: "leading dot with unit", input: "scale .5 width"},
+		{name: "repeated x", input: "scale 2x3x4"},
 		{name: "fraction unit", input: "scale 2/3 width"},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{
-				stream: stream.NewTokenStream(tc.input),
-			}
-			p.stream.Emit()
-			got, err := p.parseScale()
+			l := LineFromText(tc.input)
+			got, err := parseScale(l)
 			require.Error(t, err)
 			require.Nil(t, got)
+			require.Zero(t, l.cursor)
 		})
 	}
 }
