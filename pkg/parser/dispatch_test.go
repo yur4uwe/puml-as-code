@@ -84,13 +84,52 @@ func TestStatementRecoveryOwnsOnlyMalformedInput(t *testing.T) {
 	}
 }
 
-func TestQualifiedPartAdjacency(t *testing.T) {
-	for _, input := range []string{"pkg .User", "pkg. User", "pkg/'gap'/.User", "pkg./'gap'/User"} {
-		p := newDirectParser(input)
-		ref := p.parseQualifiedName()
-		require.Equal(t, "pkg", ref.EntityName())
-		require.True(t, p.stream.AssertType(tokenizer.DOT))
+func TestQualifiedNameCursors(t *testing.T) {
+	for _, tc := range []struct {
+		input, separator, name string
+		next                   tokenizer.TokenType
+	}{
+		{"pkg.User :", ".", "User", tokenizer.COLON},
+		{"pkg::User :", "::", "User", tokenizer.COLON},
+		{"pkg-User :", "-", "User", tokenizer.COLON},
+		{"pkg.User", "", "pkg", tokenizer.DOT},
+		{"pkg .User", ".", "pkg", tokenizer.DOT},
+		{"pkg. User", ".", "pkg", tokenizer.DOT},
+		{"pkg/'gap'/.User", ".", "pkg", tokenizer.DOT},
+		{"pkg./'gap'/User", ".", "pkg", tokenizer.DOT},
+		{"pkg: :User", "::", "pkg", tokenizer.COLON},
+		{"pkg:/'gap'/:User", "::", "pkg", tokenizer.COLON},
+		{"pkg.\nUser", ".", "pkg", tokenizer.DOT},
+		{"pkg:", "::", "pkg", tokenizer.COLON},
+		{"pkg::", "::", "pkg", tokenizer.COLON},
+	} {
+		t.Run(tc.input+" separator "+tc.separator, func(t *testing.T) {
+			l := LineFromText(tc.input)
+			for _, c := range []tokenCursor{stream.NewTokenStream(tc.input), &l} {
+				ref := parseQualifiedName(c, tc.separator)
+				require.Equal(t, tc.name, ref.EntityName())
+				require.Equal(t, tc.next, c.PeekTokenAt(0).Type)
+			}
+		})
 	}
+}
+
+func TestInlineMemberSeparatorScope(t *testing.T) {
+	p := NewParser(dialect.NewGoDialect())
+	p.IsBoundless = true
+	diagram, err := p.Parse("set separator ::\npkg::left::User : +id int\nset separator none\npkg.User : +id int")
+	require.NoError(t, err)
+	require.Len(t, diagram.Statements, 4)
+	require.Empty(t, diagram.Diagnostics)
+	im := diagram.Statements[1].(*ast.InlineMember)
+	require.Equal(t, "User", im.Target.EntityName())
+	require.Len(t, im.Target.PackagePath, 2)
+	require.NotNil(t, im.Member)
+	require.Equal(t, "pkg", diagram.Statements[3].(*ast.Relationship).LHS.EntityName())
+
+	diagram, err = p.Parse("pkg.User : +id int")
+	require.NoError(t, err)
+	require.Equal(t, "User", diagram.Statements[0].(*ast.InlineMember).Target.EntityName())
 }
 
 func TestRejectedPrefixLeavesKeywordPending(t *testing.T) {

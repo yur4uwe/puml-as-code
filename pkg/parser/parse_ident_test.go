@@ -124,11 +124,8 @@ func TestDisambiguateIdent_Relationships(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := &Parser{
-				Dialect: dialect.NewGoDialect(),
-				stream:  stream.NewTokenStream(tc.input),
-				ast:     &ast.Diagram{},
-			}
+			p := NewParser(dialect.NewGoDialect())
+			p.stream = stream.NewTokenStream(tc.input)
 			stmt, err := p.disambiguateIdent()
 			require.NoError(t, err)
 			testutil.SemanticEqual(t, tc.want, stmt)
@@ -203,11 +200,8 @@ func TestDisambiguateIdent_InlineMembers(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := &Parser{
-				Dialect: dialect.NewGoDialect(),
-				stream:  stream.NewTokenStream(tc.input),
-				ast:     &ast.Diagram{},
-			}
+			p := NewParser(dialect.NewGoDialect())
+			p.stream = stream.NewTokenStream(tc.input)
 			stmt, err := p.disambiguateIdent()
 			require.NoError(t, err)
 			testutil.SemanticEqual(t, tc.want, stmt)
@@ -267,11 +261,8 @@ func TestDisambiguateIdent_Skinparam(t *testing.T) {
 
 func TestDisambiguateIdent_QualifiedTargetError(t *testing.T) {
 	input := "com.example.User"
-	p := &Parser{
-		Dialect: dialect.NewGoDialect(),
-		stream:  stream.NewTokenStream(input),
-		ast:     &ast.Diagram{},
-	}
+	p := NewParser(dialect.NewGoDialect())
+	p.stream = stream.NewTokenStream(input)
 	_, err := p.disambiguateIdent()
 	require.Error(t, err)
 	require.True(t, p.stream.AssertType(tokenizer.EOF))
@@ -281,7 +272,7 @@ func TestDisambiguateIdent_QualifiedTargetError(t *testing.T) {
 func TestDisambiguateIdent_CommentsAndWarnings(t *testing.T) {
 	p := NewParser(dialect.NewGoDialect())
 	p.stream = stream.NewTokenStream("/' leading '/ pkg::left::right /' link '/ --> Other")
-	p.stream.PackageSeparator = "::"
+	p.separator = "::"
 	stmt, err := p.disambiguateIdent()
 	require.NoError(t, err)
 	require.IsType(t, &ast.Relationship{}, stmt)
@@ -342,7 +333,7 @@ func TestDisambiguateIdent_CustomPackageSeparatorDash(t *testing.T) {
 			stream:  stream.NewTokenStream(input),
 			ast:     &ast.Diagram{},
 		}
-		p.stream.PackageSeparator = "-"
+		p.separator = "-"
 		stmt, err := p.disambiguateIdent()
 		require.NoError(t, err)
 
@@ -364,7 +355,7 @@ func TestDisambiguateIdent_CustomPackageSeparatorDash(t *testing.T) {
 			stream:  stream.NewTokenStream(input),
 			ast:     &ast.Diagram{},
 		}
-		p.stream.PackageSeparator = "-"
+		p.separator = "-"
 		stmt, err := p.disambiguateIdent()
 		require.NoError(t, err)
 

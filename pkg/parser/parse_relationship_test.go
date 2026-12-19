@@ -1298,11 +1298,8 @@ func TestParseTargetRef(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{
-				stream:  stream.NewTokenStream(tc.input),
-				Dialect: dialect.NewGoDialect(),
-				ast:     &ast.Diagram{},
-			}
+			p := NewParser(dialect.NewGoDialect())
+			p.stream = stream.NewTokenStream(tc.input)
 			got, err := p.parseTargetRef()
 			require.NoError(t, err)
 			testutil.SemanticEqual(t, tc.want, got)

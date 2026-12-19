@@ -55,17 +55,32 @@ func (dl DiagnosticList) Error() string {
 	}
 }
 
-func (d *Diagram) RecordDiagnostic(diag *Diagnostic) *Diagnostic {
+func (d *Diagram) diagnosticList() *DiagnosticList {
 	if d == nil {
+		return nil
+	}
+	return &d.Diagnostics
+}
+
+func (d *Diagram) RecordDiagnostic(diag *Diagnostic) *Diagnostic {
+	return d.diagnosticList().RecordDiagnostic(diag)
+}
+
+func (dl *DiagnosticList) RecordDiagnostic(diag *Diagnostic) *Diagnostic {
+	if dl == nil {
 		return diag
 	}
-	diag.ID = len(d.Diagnostics)
-	d.Diagnostics = append(d.Diagnostics, diag)
+	diag.ID = len(*dl)
+	*dl = append(*dl, diag)
 	return diag
 }
 
 func (d *Diagram) RecordError(err error, span tokenizer.SourceSpan, node Node) *Diagnostic {
-	return d.RecordDiagnostic(&Diagnostic{
+	return d.diagnosticList().RecordError(err, span, node)
+}
+
+func (dl *DiagnosticList) RecordError(err error, span tokenizer.SourceSpan, node Node) *Diagnostic {
+	return dl.RecordDiagnostic(&Diagnostic{
 		Severity: SeverityError,
 		Message:  err.Error(),
 		Span:     span,

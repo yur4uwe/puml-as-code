@@ -265,46 +265,6 @@ func TestReadDiagramBounds(t *testing.T) {
 	}
 }
 
-func TestParseLineStyle(t *testing.T) {
-	tests := []struct {
-		input string
-		want  ast.LineStyle
-	}{
-		{input: "plain", want: ast.LinePlain},
-		{input: "bold", want: ast.LineBold},
-		{input: "dashed", want: ast.LineDashed},
-		{input: "dotted", want: ast.LineDotted},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.input, func(t *testing.T) {
-			tok := tokenizer.Token{Type: tokenizer.IDENTIFIER, Literal: tt.input}
-			got, err := parseLineStyle(tok)
-			require.NoError(t, err)
-			require.Equal(t, tt.want, got)
-		})
-	}
-}
-
-func TestParseLineStyle_Error(t *testing.T) {
-	tests := []struct {
-		name  string
-		input string
-	}{
-		{name: "unknown line style", input: "unknown"},
-		{name: "arbitrary string", input: "wavy"},
-		{name: "empty string", input: ""},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			tok := tokenizer.Token{Type: tokenizer.IDENTIFIER, Literal: tt.input}
-			_, err := parseLineStyle(tok)
-			require.Error(t, err)
-		})
-	}
-}
-
 func TestParseColorExpr(t *testing.T) {
 	tests := []struct {
 		name          string

@@ -50,7 +50,7 @@ func (p *Parser) parseRelationshipStyle() (*ast.RelationshipStyle, tokenizer.Sou
 				return relStyle, lineStyleTok.Span, fmt.Errorf("unexpected token describing line style: %s(%s)", lineStyleTok.Type, lineStyleTok.Literal)
 			}
 
-			ls, err := parseLineStyle(lineStyleTok)
+			ls, err := ast.LineStyleString(lineStyleTok.Literal)
 			if err != nil {
 				return relStyle, lineStyleTok.Span, err
 			}
@@ -91,7 +91,7 @@ func (p *Parser) parseRelationshipStyle() (*ast.RelationshipStyle, tokenizer.Sou
 	return relStyle, tokenizer.SourceSpan{}, nil
 }
 
-func (p *Parser) mapTokenToDirection(tok tokenizer.Token) ast.DirectionKind {
+func mapTokenToDirection(tok tokenizer.Token) ast.DirectionKind {
 	switch tok.Literal {
 	case "left":
 		return ast.DirectionLeft
@@ -216,7 +216,7 @@ func (p *Parser) parseArrowAttributes() (*ast.ArrowStyle, error) {
 				thickness, _ := strconv.Atoi(numTok.Literal)
 				relStyle.Thickness = thickness
 			default:
-				ls, err := parseLineStyle(tok)
+				ls, err := ast.LineStyleString(tok.Literal)
 				if err != nil {
 					return relStyle, NewParserErrorf(tok, "recieved unexpected identifier in arrow attributes: %s", tok.Literal)
 				}

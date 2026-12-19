@@ -1,6 +1,8 @@
 package parser
 
 import (
+	"strings"
+
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/tokenizer"
 )
@@ -28,33 +30,53 @@ func (p *Parser) tryParseColor() string {
 	return p.stream.SliceInputEnclosingTokens(tokens...)
 }
 
+type tokenCursor interface {
+	PeekTokenAt(int) tokenizer.Token
+	Emit() tokenizer.Token
+}
+
+func matchPackageSeparatorAt(c tokenCursor, separator string, prev tokenizer.Token, offset int) int {
+	n := 0
+	for separator != "" {
+		tok := c.PeekTokenAt(offset + n)
+		switch tok.Type {
+		case tokenizer.EOF, tokenizer.NEWLINE, tokenizer.EOL:
+			return 0
+		}
+		if !areAdjacent(prev, tok) || !strings.HasPrefix(separator, tok.Literal) {
+			return 0
+		}
+		separator = separator[len(tok.Literal):]
+		prev = tok
+		n++
+	}
+	return n
+}
+
 // matchQualifiedPartAt counts the separator and following identifier in semantic tokens.
-func (p *Parser) matchQualifiedPartAt(prev tokenizer.Token, offset int) int {
-	if !areAdjacent(prev, p.stream.PeekTokenAt(offset)) {
+func matchQualifiedPartAt(c tokenCursor, separator string, prev tokenizer.Token, offset int) int {
+	n := matchPackageSeparatorAt(c, separator, prev, offset)
+	if n == 0 {
 		return 0
 	}
-	n, ok := p.stream.MatchPackageSeparatorAt(offset)
-	if !ok {
-		return 0
-	}
-	part := p.stream.PeekTokenAt(offset + n)
-	if part.Type != tokenizer.IDENTIFIER || !areAdjacent(p.stream.PeekTokenAt(offset+n-1), part) {
+	part := c.PeekTokenAt(offset + n)
+	if part.Type != tokenizer.IDENTIFIER || !areAdjacent(c.PeekTokenAt(offset+n-1), part) {
 		return 0
 	}
 	return n + 1
 }
 
-func (p *Parser) parseQualifiedName() ast.TargetRef {
+func parseQualifiedName(c tokenCursor, separator string) ast.TargetRef {
 	var ref ast.TargetRef
-	prev := p.stream.Emit()
+	prev := c.Emit()
 	for {
-		n := p.matchQualifiedPartAt(prev, 0)
+		n := matchQualifiedPartAt(c, separator, prev, 0)
 		if n == 0 {
 			break
 		}
 		ref.PackagePath = append(ref.PackagePath, ast.IdentFromToken(prev))
 		for range n {
-			prev = p.stream.Emit()
+			prev = c.Emit()
 		}
 	}
 	ref.Name = ast.IdentFromToken(prev)
@@ -63,7 +85,7 @@ func (p *Parser) parseQualifiedName() ast.TargetRef {
 
 func (p *Parser) parseTargetRef() (ast.TargetRef, error) {
 	// If encountering a () we in the case where package separator is '::' and encountered method reference
-	ref := p.parseQualifiedName()
+	ref := parseQualifiedName(p.stream, p.separator)
 
 	if p.stream.AssertType(tokenizer.LPAREN) {
 		lparenTok := p.stream.Emit() // consume (

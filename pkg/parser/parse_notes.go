@@ -72,7 +72,7 @@ func (p *Parser) parseNote() (stmt ast.Statement, err error) {
 func (p *Parser) parseDirectedNote(note *ast.Note) error {
 	dirTok := p.stream.Emit()
 	note.Kind = ast.NoteTargeted
-	note.Direction = p.mapTokenToDirection(dirTok)
+	note.Direction = mapTokenToDirection(dirTok)
 	if relativeTok, ok := p.stream.TryConsumeKW(keyword.Position); ok {
 		if !p.stream.AssertAnyType(tokenizer.IDENTIFIER, tokenizer.STRING) {
 			tok := p.stream.PeekTokenAt(0)
@@ -118,7 +118,7 @@ func (p *Parser) parseInlineIdentNote(note *ast.Note) error {
 		tok := p.stream.PeekTokenAt(0)
 		return NewParserError(tok, "Expected identifier after alias keyword")
 	}
-	note.Identifier = p.parseQualifiedName()
+	note.Identifier = parseQualifiedName(p.stream, p.separator)
 	style, err := p.parseNoteStyle(note)
 	if err != nil {
 		return err
@@ -138,7 +138,7 @@ func (p *Parser) parseMultilineAliasNote(note *ast.Note) error {
 		tok := p.stream.PeekTokenAt(0)
 		return NewParserError(tok, "Expected identifier after alias keyword")
 	}
-	note.Identifier = p.parseQualifiedName()
+	note.Identifier = parseQualifiedName(p.stream, p.separator)
 	style, err := p.parseNoteStyle(note)
 	if err != nil {
 		return err

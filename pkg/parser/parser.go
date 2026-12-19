@@ -24,6 +24,7 @@ func ident(literal string) tokenizer.Token {
 type Parser struct {
 	ast         *ast.Diagram
 	stream      *stream.TokenStream
+	separator   string
 	Dialect     dialect.Dialect
 	TargetID    string
 	IsBoundless bool
@@ -31,8 +32,9 @@ type Parser struct {
 
 func NewParser(d dialect.Dialect) *Parser {
 	return &Parser{
-		Dialect: d,
-		ast:     &ast.Diagram{},
+		Dialect:   d,
+		ast:       &ast.Diagram{},
+		separator: ".",
 	}
 }
 
@@ -48,6 +50,7 @@ func (p *Parser) Parse(input string) (*ast.Diagram, error) {
 
 	p.ast = &ast.Diagram{}
 	p.stream = stream.NewTokenStream(input)
+	p.separator = "."
 
 	var startBound *ast.DiagramBound
 	if !p.IsBoundless {
@@ -208,9 +211,9 @@ func (p *Parser) parseDiagramStatement() (ast.Statement, error) {
 			return nil, err
 		}
 		if cmd.Key == "separator" {
-			p.stream.PackageSeparator = cmd.Value
-			if cmd.Value == "none" {
-				p.stream.PackageSeparator = ""
+			p.separator = cmd.Value
+			if p.separator == "none" {
+				p.separator = ""
 			}
 		}
 		return cmd, nil

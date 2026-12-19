@@ -55,7 +55,7 @@ func (p *Parser) parseContainerStyle() (*ast.ContainerStyle, tokenizer.SourceSpa
 				return cntStyle, lineStyleTok.Span, fmt.Errorf("unexpected token describing line style: %s(%s)", lineStyleTok.Type, lineStyleTok.Literal)
 			}
 
-			ls, err := parseLineStyle(lineStyleTok)
+			ls, err := ast.LineStyleString(lineStyleTok.Literal)
 			if err != nil {
 				return cntStyle, lineStyleTok.Span, err
 			}

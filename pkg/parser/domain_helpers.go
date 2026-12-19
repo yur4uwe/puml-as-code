@@ -136,14 +136,6 @@ func parseStereotypeSpotColor(toks []tokenizer.Token) (*ast.ColorRef, error) {
 	}
 }
 
-func parseLineStyle(tok tokenizer.Token) (ast.LineStyle, error) {
-	ls, err := ast.LineStyleString(tok.Literal)
-	if err != nil {
-		return ast.LinePlain, fmt.Errorf("unexpected line style: %s, expected any of: dotted, dashed, bold", tok.Literal)
-	}
-	return ls, nil
-}
-
 func (p *Parser) parseColorExpr() (ast.ColorExpr, error) {
 	tok := p.stream.PeekTokenAt(0)
 	if tok.Type != tokenizer.IDENTIFIER && tok.Type != tokenizer.NUMBER {

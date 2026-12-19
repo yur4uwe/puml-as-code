@@ -129,6 +129,10 @@ func (l *Line) Peek() tokenizer.Token {
 	return l.PeekAt(0)
 }
 
+func (l *Line) PeekTokenAt(idx int) tokenizer.Token {
+	return l.PeekAt(idx)
+}
+
 func (l *Line) Emit() tokenizer.Token {
 	tok := l.PeekAt(0)
 	if l.cursor < len(l.Tokens) {

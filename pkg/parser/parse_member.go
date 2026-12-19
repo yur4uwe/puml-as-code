@@ -55,27 +55,21 @@ func parseFieldOrMethod(l *Line, d dialect.Dialect) (ast.Member, error) {
 	return &ast.FieldDeclaration{Visibility: vis, Modifiers: mods, Field: f}, nil
 }
 
-func (p *Parser) parseInlineMember() (ast.Statement, error) {
-	targetRef := p.parseQualifiedName()
-	im := &ast.InlineMember{
-		Target: targetRef,
+func parseInlineMember(l Line, separator string, d dialect.Dialect, diagnostics *ast.DiagnosticList) *ast.InlineMember {
+	im := &ast.InlineMember{Target: parseQualifiedName(&l, separator)}
+	if _, ok := l.TryConsumeType(tokenizer.COLON); !ok {
+		next := l.Peek()
+		diagnostics.RecordError(NewParserError(next, "Expected ':' after entity identifier for inline member declaration"), next.Span, im)
+		return im
 	}
 
-	if _, ok := p.stream.TryConsumeType(tokenizer.COLON); !ok {
-		nextTok := p.stream.PeekTokenAt(0)
-		p.recordError(nextTok, im, "Expected ':' after entity identifier for inline member declaration")
-		p.syncToLineOrBlockEnd()
-		return im, nil
-	}
-
-	l := p.readLine()
-	member, err := parseFieldOrMethod(&l, p.Dialect)
+	span := tokenizer.SourceSpan{Start: l.Peek().Span.Start, End: l.Span.End}
+	member, err := parseFieldOrMethod(&l, d)
 	if err != nil {
-		p.ast.RecordError(err, l.Span, im)
-		return im, nil
+		diagnostics.RecordError(err, span, im)
+		return im
 	}
-	member.SetMetadata(l.Span, p.dumpTrivia(), p.dumpTrivia())
+	member.SetMetadata(span, nil, nil)
 	im.Member = member
-
-	return im, nil
+	return im
 }

@@ -28,7 +28,7 @@ func (p *Parser) disambiguateIdent() (ast.Statement, error) {
 	offset := 1
 	var directions []tokenizer.Token
 	for {
-		n := p.matchQualifiedPartAt(prev, offset)
+		n := matchQualifiedPartAt(p.stream, p.separator, prev, offset)
 		if n == 0 {
 			break
 		}
@@ -41,7 +41,11 @@ func (p *Parser) disambiguateIdent() (ast.Statement, error) {
 	}
 	next := p.stream.PeekTokenAt(offset)
 	if next.Type == tokenizer.COLON && p.stream.PeekTokenAt(offset+1).Type != tokenizer.COLON {
-		return p.parseInlineMember()
+		im := parseInlineMember(p.readLine(), p.separator, p.Dialect, &p.ast.Diagnostics)
+		if im.Member != nil {
+			im.Member.SetMetadata(im.Member.Span(), p.dumpTrivia(), nil)
+		}
+		return im, nil
 	}
 	// A qualified target without a single colon commits to relationship syntax.
 	for _, dir := range directions {

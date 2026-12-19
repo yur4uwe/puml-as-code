@@ -15,17 +15,15 @@ type TokenStream struct {
 	buffer              []tokenizer.Token
 	bufferHead          int
 	sinks               []TokenSink
-	PackageSeparator    string
 	lastNonNewlineToken tokenizer.Token
 	eofEmitCount        int
 }
 
 func NewTokenStream(input string) *TokenStream {
 	return &TokenStream{
-		source:           input,
-		lexer:            tokenizer.NewLexer(input),
-		PackageSeparator: ".",
-		sinks:            make([]TokenSink, 0, 2),
+		source: input,
+		lexer:  tokenizer.NewLexer(input),
+		sinks:  make([]TokenSink, 0, 2),
 	}
 }
 

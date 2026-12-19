@@ -192,11 +192,8 @@ func TestParseEntity(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{
-				stream:  stream.NewTokenStream(tc.input),
-				Dialect: dialect.NewGoDialect(),
-				ast:     &ast.Diagram{},
-			}
+			p := NewParser(dialect.NewGoDialect())
+			p.stream = stream.NewTokenStream(tc.input)
 			tok := p.stream.PeekTokenAt(0)
 			require.Equal(t, tc.kwType, keyword.Classify(tok.Literal))
 
@@ -581,11 +578,8 @@ func TestParseEntity_Recovery(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{
-				stream:  stream.NewTokenStream(tc.input),
-				Dialect: dialect.NewGoDialect(),
-				ast:     &ast.Diagram{},
-			}
+			p := NewParser(dialect.NewGoDialect())
+			p.stream = stream.NewTokenStream(tc.input)
 			tok := p.stream.PeekTokenAt(0)
 			require.Equal(t, keyword.Class, keyword.Classify(tok.Literal))
 
@@ -914,6 +908,37 @@ func TestInlineMemberRejectsClosingBrace(t *testing.T) {
 	require.ErrorContains(t, err, "closing brace must start a new line")
 }
 
+func TestInlineMemberMetadata(t *testing.T) {
+	const input = `@startuml
+"User Account" /' target '/ : +id int ' field
+net.http.Client : +data [] ' broken
+Empty :
+class Next
+@enduml`
+	diagram, err := NewParser(dialect.NewGoDialect()).Parse(input)
+	require.Error(t, err)
+	require.Len(t, diagram.Statements, 6)
+	require.Len(t, diagram.Diagnostics, 2)
+	im := diagram.Statements[1].(*ast.InlineMember)
+	require.Equal(t, `"User Account" /' target '/ : +id int`, input[im.Span().Start.Offset:im.Span().End.Offset])
+	span := im.Member.Span()
+	require.Equal(t, "+id int", input[span.Start.Offset:span.End.Offset])
+	require.Len(t, im.Member.GetLeadingTrivia(), 2)
+
+	broken := diagram.Statements[2].(*ast.InlineMember)
+	require.Nil(t, broken.Member)
+	require.Len(t, broken.TrailingTrivia, 1)
+	require.Same(t, broken, diagram.Diagnostics[0].Node)
+	span = diagram.Diagnostics[0].Span
+	require.Equal(t, "+data []", input[span.Start.Offset:span.End.Offset])
+
+	empty := diagram.Statements[3].(*ast.InlineMember)
+	require.Same(t, empty, diagram.Diagnostics[1].Node)
+	require.Equal(t, 1, diagram.Diagnostics[1].ID)
+	require.Equal(t, tokenizer.SourceSpan{Start: empty.Span().End, End: empty.Span().End}, diagram.Diagnostics[1].Span)
+	require.Equal(t, "Next", diagram.Statements[4].(*ast.Entity).Identifier.EntityName())
+}
+
 func TestParseInlineMember(t *testing.T) {
 	tests := []struct {
 		name           string
@@ -951,16 +976,9 @@ func TestParseInlineMember(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{
-				stream:  stream.NewTokenStream(tc.input),
-				Dialect: dialect.NewGoDialect(),
-				ast:     &ast.Diagram{},
-			}
-			p.skipBlankLines()
-			got, err := p.parseInlineMember()
-			require.NoError(t, err, "unexpected error: %s", err)
-			member, ok := got.(*ast.InlineMember)
-			require.True(t, ok, "expected inline member but got %T", got)
+			var diagnostics ast.DiagnosticList
+			member := parseInlineMember(LineFromText(tc.input), ".", dialect.NewGoDialect(), &diagnostics)
+			require.Empty(t, diagnostics)
 			require.Equal(t, tc.wantTargetName, member.Target.EntityName(), "expected entity %q but got %q", tc.wantTargetName, member.Target.EntityName())
 			if tc.wantMethod {
 				method, ok := member.Member.(*ast.MethodDeclaration)
@@ -1012,22 +1030,13 @@ func TestParseInlineMember_Errors(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{
-				stream:  stream.NewTokenStream(tc.input),
-				Dialect: dialect.NewGoDialect(),
-				ast:     &ast.Diagram{},
-			}
-			p.skipBlankLines()
-			got, err := p.parseInlineMember()
-			require.NoError(t, err)
-			require.NotNil(t, got)
-			im, ok := got.(*ast.InlineMember)
-			require.True(t, ok)
+			var diagnostics ast.DiagnosticList
+			im := parseInlineMember(LineFromText(tc.input), ".", dialect.NewGoDialect(), &diagnostics)
 			require.Equal(t, "Foo", im.Target.EntityName())
 			require.Nil(t, im.Member)
-			require.True(t, p.ast.HasErrors())
-			require.Len(t, p.ast.Diagnostics, 1)
-			require.Contains(t, p.ast.Diagnostics[0].Message, tc.errContains)
+			require.Len(t, diagnostics, 1)
+			require.Same(t, im, diagnostics[0].Node)
+			require.Contains(t, diagnostics[0].Message, tc.errContains)
 		})
 	}
 }
@@ -1041,12 +1050,9 @@ func TestParseInlineMember_Recovery(t *testing.T) {
 			Dialect: dialect.NewGoDialect(),
 			ast:     &ast.Diagram{},
 		}
-		got, err := p.parseInlineMember()
+		stmt, err := p.parseDiagramStatement()
 		require.NoError(t, err)
-		require.NotNil(t, got)
-
-		imUser, ok := got.(*ast.InlineMember)
-		require.True(t, ok, "malformed inline member should be preserved as *ast.InlineMember")
+		imUser := stmt.(*ast.InlineMember)
 		require.Equal(t, "User", imUser.Target.EntityName())
 		testutil.SemanticEqual(t, identRef("User"), imUser.Target)
 		require.Nil(t, imUser.Member)
@@ -1058,12 +1064,9 @@ func TestParseInlineMember_Recovery(t *testing.T) {
 
 		// Consume newline and verify the subsequent statement parses cleanly
 		p.stream.Emit()
-		nextGot, err := p.parseInlineMember()
+		stmt, err = p.parseDiagramStatement()
 		require.NoError(t, err)
-		require.NotNil(t, nextGot)
-
-		imB, ok := nextGot.(*ast.InlineMember)
-		require.True(t, ok)
+		imB := stmt.(*ast.InlineMember)
 		require.Equal(t, "ValidB", imB.Target.EntityName())
 		require.NotNil(t, imB.Member)
 	})
@@ -1111,12 +1114,9 @@ func TestParseInlineMember_Recovery(t *testing.T) {
 			Dialect: dialect.NewGoDialect(),
 			ast:     &ast.Diagram{},
 		}
-		got, err := p.parseInlineMember()
+		stmt, err := p.parseDiagramStatement()
 		require.NoError(t, err)
-		require.NotNil(t, got)
-
-		imUser, ok := got.(*ast.InlineMember)
-		require.True(t, ok, "malformed inline member should be preserved as *ast.InlineMember")
+		imUser := stmt.(*ast.InlineMember)
 		require.Equal(t, "User", imUser.Target.EntityName())
 		testutil.SemanticEqual(t, identRef("User"), imUser.Target)
 		require.Nil(t, imUser.Member)
@@ -1139,17 +1139,11 @@ func TestParseInlineMember_Recovery(t *testing.T) {
 	t.Run("qualified target inline member error recovers to parse subsequent statement", func(t *testing.T) {
 		input := "net.http.Client : !@#$ bad\nclass Server\n"
 
-		p := Parser{
-			stream:  stream.NewTokenStream(input),
-			Dialect: dialect.NewGoDialect(),
-			ast:     &ast.Diagram{},
-		}
-		got, err := p.parseInlineMember()
+		p := NewParser(dialect.NewGoDialect())
+		p.stream = stream.NewTokenStream(input)
+		stmt, err := p.parseDiagramStatement()
 		require.NoError(t, err)
-		require.NotNil(t, got)
-
-		imClient, ok := got.(*ast.InlineMember)
-		require.True(t, ok, "malformed inline member should be preserved as *ast.InlineMember")
+		imClient := stmt.(*ast.InlineMember)
 		require.Equal(t, "Client", imClient.Target.EntityName())
 		testutil.SemanticEqual(t, identRef("Client", "net", "http"), imClient.Target)
 		require.Nil(t, imClient.Member)

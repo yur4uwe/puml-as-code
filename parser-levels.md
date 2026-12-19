@@ -19,14 +19,14 @@ Parse
     │   │   ├── parseEntityHeader
     │   │   │   ├── setAliasAndName
     │   │   │   │   └── parseTargetRef
-    │   │   │   │       └── parseQualifiedName
+    │   │   │   │       └── parseQualifiedName (TokenStream or Line)
     │   │   │   ├── tryReadGeneric
     │   │   │   ├── tryReadTags
     │   │   │   ├── tryParseStereotype
     │   │   │   │   └── parseStereotypeSpotColor
     │   │   │   └── parseEntityStyle
     │   │   │       ├── parseColorExpr
-    │   │   │       └── parseLineStyle
+    │   │   │       └── ast.LineStyleString
     │   │   ├── tryInterpretClassSeparator (Line)
     │   │   └── parseFieldOrMethod (Line)
     │   │       └── tryReadModifier (Line)
@@ -35,11 +35,11 @@ Parse
     │       │   ├── parseTargetRef (see above)
     │       │   ├── parseArrowTokens
     │       │   │   └── parseArrowAttributes
-    │       │   │       └── parseLineStyle (see above)
+    │       │   │       └── ast.LineStyleString
     │       │   └── parseRelationshipStyle
-    │       │       ├── parseLineStyle (see above)
+    │       │       ├── ast.LineStyleString
     │       │       └── parseColorExpr (see above)
-    │       └── parseInlineMember
+    │       └── parseInlineMember (Line)
     │           ├── parseQualifiedName (see above)
     │           └── parseFieldOrMethod (see above)
     ├── parseVisibilityCommand (Line)
@@ -59,7 +59,7 @@ Parse
     │           └── tryParseStereotype (see above)
     ├── parseLayoutStatement
     │   └── parseLayoutAlignmentToken
-    ├── parseScale (needs a good rewrite)
+    ├── parseScale (Line)
     └── parseCommonKeyword
         ├── parseEntity (see above)
         ├── parseLayoutStatement (see above)
@@ -71,7 +71,7 @@ Parse
         │   │   ├── tryParseStereotype (see above)
         │   │   └── parseContainerStyle
         │   │       ├── parseColorExpr (see above)
-        │   │       └── parseLineStyle (see above)
+        │   │       └── ast.LineStyleString
         │   └── parseContainerStatement
         │       ├── parseCommonPrefix (see above)
         │       ├── parseSkinparamRoot (see above)
@@ -96,4 +96,4 @@ Parse
 
 - Members: `parseEntity` checks for a separator before calling `parseFieldOrMethod`. Inline members share the same line reader and field or method parser.
 - Directives: `parseIncludeDirective` / `parseIncludeDirectiveL` → `parseDirective` / `parseDirectiveL`. Style rules use detached lines; skinparam uses the stream.
-- Styles: `parseColorExpr`, `parseLineStyle`, and `parseStereotypeSpotColor` before the routines that assemble styles. `parseLineStyle` also feeds `parseArrowAttributes`.
+- Styles: `parseColorExpr` and `parseStereotypeSpotColor` before the routines that assemble styles.
