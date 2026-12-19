@@ -252,16 +252,15 @@ func (p *Parser) parseEntity() (*ast.Entity, error) {
 
 	p.stream.EmitCommentToks()
 	ent.TrailingTrivia = p.dumpTrivia()
+	if !p.atStatementEnd() {
+		p.recordError(p.stream.PeekTokenAt(0), ent, "entity members must start on a new line")
+	}
 
 	unclosedBlockErr := ast.NewUnclosedBlockError("class", "}")
 
 	// We are inside a body
 	for {
-		for {
-			if _, ok := p.stream.TryConsumeType(tokenizer.NEWLINE); !ok {
-				break
-			}
-		}
+		p.skipBlankLines()
 
 		if p.stream.AssertType(tokenizer.EOF) || p.isEndMarker() {
 			// place unclosed block diagnostic on the opener of the block
@@ -279,11 +278,27 @@ func (p *Parser) parseEntity() (*ast.Entity, error) {
 			break
 		}
 
-		member := p.routeEntityMember(p.stream.PeekTokenAt(0))
-		if member == nil {
-			break
+		leading := p.dumpTrivia()
+		l := p.readLine()
+		var member ast.Member
+		if sep := tryInterpretClassSeparator(l); sep != nil {
+			member = sep
+		} else {
+			var err error
+			member, err = parseFieldOrMethod(&l, p.Dialect)
+			if err != nil {
+				bad := &ast.BadMember{}
+				bad.Diagnostic = p.ast.RecordError(err, l.Span, bad)
+				member = bad
+			}
 		}
+		member.SetMetadata(l.Span, leading, p.dumpTrivia())
 		ent.Members = append(ent.Members, member)
+		// Recover at a misplaced closing brace already consumed by readLine.
+		if l.AssertType(tokenizer.RBRACE) {
+			ent.RBrace = l.Peek().Span.Start
+			return ent, nil
+		}
 	}
 
 	rbraceTok, ok := p.stream.TryConsumeType(tokenizer.RBRACE)

@@ -203,7 +203,7 @@ func (p *Parser) parseDiagramStatement() (ast.Statement, error) {
 		}
 	case keyword.Set:
 		l := p.readLine()
-		cmd, err := parseSetCommand(&l)
+		cmd, err := parseSetCommand(l)
 		if err != nil {
 			return nil, err
 		}

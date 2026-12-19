@@ -86,12 +86,15 @@ func extractScaleTokens(l *Line) (lhs, sep, rhs string, err error) {
 		sep = "x"
 	case tokenizer.NUMBER:
 		lhs = first.Literal
-		next := l.Emit()
+		next := l.Peek()
 		switch next.Type {
 		case tokenizer.ASTERISK, tokenizer.SLASH:
-			sep = next.Literal
-		case tokenizer.IDENTIFIER: // strings.HasPrefix(next.Literal, "x"):
-			sep, rhs = "x", l.Emit().Literal[1:]
+			sep = l.Emit().Literal
+		case tokenizer.IDENTIFIER:
+			if digits, ok := strings.CutPrefix(next.Literal, "x"); ok {
+				l.Emit()
+				sep, rhs = "x", digits
+			}
 		}
 	default:
 		return "", "", "", NewParserError(first, "Expected number after scale")
@@ -149,7 +152,7 @@ func parseScale(l Line) (*ast.ScaleCommand, error) {
 	return &ast.ScaleCommand{IsMax: isMax, Lhs: lhs, Sep: sep, Rhs: rhs, Unit: unit}, nil
 }
 
-func parseSetCommand(l *Line) (*ast.SetCommand, error) {
+func parseSetCommand(l Line) (*ast.SetCommand, error) {
 	if _, ok := l.TryConsumeIdent("set"); !ok {
 		return nil, NewParserError(l.Peek(), "expected 'set' identifier")
 	}

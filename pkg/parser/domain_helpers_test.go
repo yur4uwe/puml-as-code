@@ -17,18 +17,19 @@ func newParserForTest(input string) *Parser {
 }
 
 func TestTryReadModifier(t *testing.T) {
-	p := newParserForTest("{abstract} {static} class")
+	l := LineFromText("{abstract} {static} class")
 
-	mod, err := p.tryReadModifier()
+	mod, err := tryReadModifier(&l)
 	require.NoError(t, err)
 	require.Equal(t, "abstract", mod)
 
-	mod, err = p.tryReadModifier()
+	mod, err = tryReadModifier(&l)
 	require.NoError(t, err)
 	require.Equal(t, "static", mod)
 
-	mod, err = p.tryReadModifier()
-	require.Error(t, err)
+	mod, err = tryReadModifier(&l)
+	require.ErrorIs(t, err, stream.ErrStartMarkerNotFound)
+	require.Equal(t, "class", l.Peek().Literal)
 	require.Equal(t, "", mod)
 }
 
@@ -89,20 +90,31 @@ func TestTryReadGeneric(t *testing.T) {
 	require.NotZero(t, span, "expected span to be non-zero")
 }
 
-func TestTryReadClassSeparator(t *testing.T) {
-	p := newParserForTest(".. separator ..\n== sep ==")
-
-	sep, err := p.tryReadClassSeparator()
-	require.NoError(t, err)
-	require.Equal(t, "separator", sep.Label)
-	require.Equal(t, '.', sep.Type)
-
-	p.stream.TryConsumeType(tokenizer.NEWLINE)
-
-	sep, err = p.tryReadClassSeparator()
-	require.NoError(t, err)
-	require.Equal(t, "sep", sep.Label)
-	require.Equal(t, '=', sep.Type)
+func TestTryInterpretClassSeparator(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		mark  rune
+		count int
+		label string
+	}{
+		{".. separator ..", '.', 4, "separator"},
+		{"== sep ==", '=', 4, "sep"},
+		{"__", '_', 2, ""},
+		{"--", '-', 2, ""},
+		{"---", '-', 3, ""},
+		{"----", '-', 4, ""},
+		{"-- Foo ---", '-', 4, "Foo -"},
+		{"--- Foo --", '-', 4, "- Foo"},
+		{"--- Public -- Methods ---", '-', 6, "Public -- Methods"},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			sep := tryInterpretClassSeparator(LineFromText(tc.input))
+			require.NotNil(t, sep)
+			require.Equal(t, tc.mark, sep.Type)
+			require.Equal(t, tc.count, sep.TypeCount)
+			require.Equal(t, tc.label, sep.Label)
+		})
+	}
 }
 
 func TestReadDiagramBounds(t *testing.T) {

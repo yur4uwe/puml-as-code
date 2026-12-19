@@ -757,17 +757,13 @@ func TestParseFieldOrMethod(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{
-				stream:  stream.NewTokenStream(tc.input),
-				Dialect: dialect.NewGoDialect(),
-			}
-
-			entryTok := p.stream.PeekTokenAt(0)
+			l := LineFromText(tc.input)
+			entryTok := l.Peek()
 			require.Equal(t, tc.entryType, entryTok.Type)
 			if entryTok.Type == tokenizer.IDENTIFIER {
 				require.Equal(t, tc.initialName, entryTok.Literal)
 			}
-			got, err := p.parseFieldOrMethod()
+			got, err := parseFieldOrMethod(&l, dialect.NewGoDialect())
 			if tc.expectErr {
 				require.Error(t, err)
 			} else {
@@ -849,19 +845,73 @@ func TestParseEntityMember(t *testing.T) {
 
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{
-				stream:  stream.NewTokenStream(tc.input),
-				Dialect: dialect.NewGoDialect(),
-			}
-			got, err := p.parseEntityMember()
+			input := "@startuml\nclass Example {\n" + tc.input + "\nnext int\n}\n@enduml"
+			diagram, err := NewParser(dialect.NewGoDialect()).Parse(input)
+			require.NotNil(t, diagram)
+			members := diagram.Statements[1].(*ast.Entity).Members
+			require.Len(t, members, 2)
+			require.Equal(t, "next", members[1].(*ast.FieldDeclaration).Field.(*dialect.GoField).Name)
 			if tc.expectErr {
 				require.Error(t, err)
+				require.IsType(t, &ast.BadMember{}, members[0])
 			} else {
 				require.NoError(t, err)
-				testutil.SemanticEqual(t, tc.want, got)
+				testutil.SemanticEqual(t, tc.want, members[0])
 			}
 		})
 	}
+}
+
+func TestEntityMemberDialectFallback(t *testing.T) {
+	diagram, err := NewParser(dialect.LaxDialect{}).Parse(`@startuml
+class Example {
+-- Foo
+@custom
+-- Public -- Methods ---
+{static} name
+}
+@enduml`)
+	require.NoError(t, err)
+	members := diagram.Statements[1].(*ast.Entity).Members
+	require.Len(t, members, 4)
+	testutil.SemanticEqual(t, &ast.FieldDeclaration{
+		Visibility: ast.VisibilityPrivate,
+		Field:      &dialect.LaxField{Text: "- Foo"},
+	}, members[0])
+	testutil.SemanticEqual(t, &ast.FieldDeclaration{Field: &dialect.LaxField{Text: "@custom"}}, members[1])
+	testutil.SemanticEqual(t, &ast.ClassSeparator{Type: '-', TypeCount: 4, Label: "Public -- Methods -"}, members[2])
+	testutil.SemanticEqual(t, &ast.FieldDeclaration{
+		Modifiers: []string{"static"},
+		Field:     &dialect.LaxField{Text: "name"},
+	}, members[3])
+}
+
+func TestEntityMemberLineBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		want  string
+	}{
+		{"class Foo {}", ""},
+		{"class Foo { name int\n}", "entity members must start on a new line"},
+		{"class Foo {\n{static} name int }", "closing brace must start a new line"},
+		{"class Foo { name int }", "entity members must start on a new line"},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			diagram, err := NewParser(dialect.LaxDialect{}).Parse("@startuml\n" + tc.input + "\nclass Next\n@enduml")
+			if tc.want == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.want)
+			}
+			require.Len(t, diagram.Statements, 4)
+			require.Equal(t, "Next", diagram.Statements[2].(*ast.Entity).Identifier.EntityName())
+		})
+	}
+}
+
+func TestInlineMemberRejectsClosingBrace(t *testing.T) {
+	_, err := NewParser(dialect.LaxDialect{}).Parse("@startuml\npackage Foo { User : +id int }\n@enduml")
+	require.ErrorContains(t, err, "closing brace must start a new line")
 }
 
 func TestParseInlineMember(t *testing.T) {

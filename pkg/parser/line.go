@@ -62,6 +62,14 @@ func (p *Parser) EmitNonEmptyLine() Line {
 func (p *Parser) readLine() Line {
 	toks := p.stream.ConsumeUntilType(tokenizer.NEWLINE)
 	p.stream.EmitCommentToks()
+	if len(toks) == 0 {
+		pos := p.stream.PeekTokenAt(0).Span.Start
+		return Line{Span: tokenizer.SourceSpan{Start: pos, End: pos}}
+	}
+	return p.lineFromTokens(toks)
+}
+
+func (p *Parser) lineFromTokens(toks []tokenizer.Token) Line {
 	span, _ := tokenizer.TokenSliceSpan(toks)
 	return Line{
 		Tokens:     toks,
@@ -83,12 +91,7 @@ func (p *Parser) PeekNonEmptyLine() Line {
 		}
 		toks = append(toks, tok)
 	}
-	span, _ := tokenizer.TokenSliceSpan(toks)
-	return Line{
-		Tokens:     toks,
-		Span:       span,
-		actualLine: p.stream.SliceInput(span.Start.Offset, span.End.Offset),
-	}
+	return p.lineFromTokens(toks)
 }
 
 func (p *Parser) LastEmittedLineEnd() tokenizer.Pos {

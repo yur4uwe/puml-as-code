@@ -27,11 +27,9 @@ Parse
     │   │   │   └── parseEntityStyle
     │   │   │       ├── parseColorExpr
     │   │   │       └── parseLineStyle
-    │   │   └── routeEntityMember
-    │   │       └── parseEntityMember
-    │   │           ├── tryReadClassSeparator
-    │   │           └── parseFieldOrMethod
-    │   │               └── tryReadModifier
+    │   │   ├── tryInterpretClassSeparator (Line)
+    │   │   └── parseFieldOrMethod (Line)
+    │   │       └── tryReadModifier (Line)
     │   └── disambiguateIdent
     │       ├── parseRelationship
     │       │   ├── parseTargetRef (see above)
@@ -96,6 +94,6 @@ Parse
 
 ## Leaf-first starting points
 
-- Members: `tryReadModifier` before `parseFieldOrMethod`, then `parseEntityMember` and `parseInlineMember`. `tryReadClassSeparator` is a separate leaf under `parseEntityMember`.
+- Members: `parseEntity` checks for a separator before calling `parseFieldOrMethod`. Inline members share the same line reader and field or method parser.
 - Directives: `parseIncludeDirective` / `parseIncludeDirectiveL` → `parseDirective` / `parseDirectiveL`. Style rules use detached lines; skinparam uses the stream.
 - Styles: `parseColorExpr`, `parseLineStyle`, and `parseStereotypeSpotColor` before the routines that assemble styles. `parseLineStyle` also feeds `parseArrowAttributes`.
