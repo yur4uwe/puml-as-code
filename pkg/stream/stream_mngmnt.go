@@ -145,19 +145,19 @@ func (ts *TokenStream) TryConsume(target tokenizer.Token) (tokenizer.Token, bool
 	if ts.Assert(target) {
 		return ts.Emit(), true
 	}
-	return tokenizer.Token{}, false
+	return ts.PeekAt(0), false
 }
 
 func (ts *TokenStream) TryConsumeType(targetType tokenizer.TokenType) (tokenizer.Token, bool) {
 	if ts.AssertType(targetType) {
 		return ts.Emit(), true
 	}
-	return tokenizer.Token{}, false
+	return ts.PeekAt(0), false
 }
 
 func (ts *TokenStream) TryConsumeKW(kw keyword.KeywordKind) (tokenizer.Token, bool) {
 	if ts.AssertKW(kw) {
 		return ts.Emit(), true
 	}
-	return tokenizer.Token{}, false
+	return ts.PeekAt(0), false
 }

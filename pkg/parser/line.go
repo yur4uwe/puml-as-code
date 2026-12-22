@@ -197,21 +197,21 @@ func (l *Line) TryConsumeIdent(target string) (tokenizer.Token, bool) {
 	if l.Peek().Literal == target {
 		return l.Emit(), true
 	}
-	return tokenizer.Token{}, false
+	return l.Peek(), false
 }
 
 func (l *Line) TryConsumeType(targetType tokenizer.TokenType) (tokenizer.Token, bool) {
 	if l.AssertType(targetType) {
 		return l.Emit(), true
 	}
-	return tokenizer.Token{}, false
+	return l.Peek(), false
 }
 
 func (l *Line) TryConsumeKW(kw keyword.KeywordKind) (tokenizer.Token, bool) {
 	if l.AssertKW(kw) {
 		return l.Emit(), true
 	}
-	return tokenizer.Token{}, false
+	return l.Peek(), false
 }
 
 func (l *Line) ConsumeUntilType(targetTypes ...tokenizer.TokenType) []tokenizer.Token {
