@@ -25,7 +25,7 @@ func TestPeekNonEmptyLineDoesNotCommit(t *testing.T) {
 				require.Empty(t, p.ast.Diagnostics)
 			}
 			p.skipBlankLines()
-			tok := p.stream.PeekTokenAt(0)
+			tok := p.stream.PeekAt(0)
 			if suffix == "" || suffix == "}" || suffix == "@enduml" {
 				require.Equal(t, uint(len("\n' leading\n\n")), tok.Span.Start.Offset)
 				return p.ast
@@ -108,7 +108,7 @@ func TestQualifiedNameCursors(t *testing.T) {
 			for _, c := range []tokenCursor{stream.NewTokenStream(tc.input), &l} {
 				ref := parseQualifiedName(c, tc.separator)
 				require.Equal(t, tc.name, ref.EntityName())
-				require.Equal(t, tc.next, c.PeekTokenAt(0).Type)
+				require.Equal(t, tc.next, c.PeekAt(0).Type)
 			}
 		})
 	}

@@ -24,7 +24,7 @@ func isRelStartArrow(tok tokenizer.Token) bool {
 
 // disambiguateIdent leaves the first token pending when delegating to keyword parsing.
 func (p *Parser) disambiguateIdent() (ast.Statement, error) {
-	prev := p.stream.PeekTokenAt(0)
+	prev := p.stream.PeekAt(0)
 	offset := 1
 	var directions []tokenizer.Token
 	for {
@@ -33,14 +33,14 @@ func (p *Parser) disambiguateIdent() (ast.Statement, error) {
 			break
 		}
 		offset += n
-		prev = p.stream.PeekTokenAt(offset - 1)
+		prev = p.stream.PeekAt(offset - 1)
 		switch prev.Literal {
 		case "left", "right", "up", "down":
 			directions = append(directions, prev)
 		}
 	}
-	next := p.stream.PeekTokenAt(offset)
-	if next.Type == tokenizer.COLON && p.stream.PeekTokenAt(offset+1).Type != tokenizer.COLON {
+	next := p.stream.PeekAt(offset)
+	if next.Type == tokenizer.COLON && p.stream.PeekAt(offset+1).Type != tokenizer.COLON {
 		im := parseInlineMember(p.readLine(), p.separator, p.Dialect, &p.ast.Diagnostics)
 		if im.Member != nil {
 			im.Member.SetMetadata(im.Member.Span(), p.dumpTrivia(), nil)
@@ -54,34 +54,32 @@ func (p *Parser) disambiguateIdent() (ast.Statement, error) {
 	if offset == 1 {
 		switch next.Type {
 		case tokenizer.LANGLE:
-			if p.stream.PeekTokenAt(2).Type == tokenizer.LANGLE {
+			if p.stream.PeekAt(2).Type == tokenizer.LANGLE {
 				return nil, nil // hide <<stereotype>>
 			}
 		case tokenizer.DOT:
-			if p.stream.PeekTokenAt(2).Type == tokenizer.NUMBER {
+			if p.stream.PeekAt(2).Type == tokenizer.NUMBER {
 				return nil, nil // scale .5
 			}
 		}
 	}
 	switch {
 	case isRelStartArrow(next), next.Type == tokenizer.COLON:
-		return p.parseRelationship()
+		// The arrow or member reference commits to a relationship.
 	case offset > 1:
 		if next.Type != tokenizer.STRING {
 			p.syncToLineOrBlockEnd()
 			return nil, identError(prev, next, "expected relationship arrow or ':' after qualified target")
 		}
-		return p.parseRelationship()
 	case next.Type == tokenizer.STRING:
 		// Distinguish multiplicity from a quoted declaration with generics,
 		// a stereotype or a color.
-		after := p.stream.PeekTokenAt(offset + 1)
+		after := p.stream.PeekAt(offset + 1)
 		switch after.Type {
 		case tokenizer.LANGLE:
-			tok := p.stream.PeekTokenAt(offset + 2)
+			tok := p.stream.PeekAt(offset + 2)
 			switch tok.Type {
 			case tokenizer.PIPE, tokenizer.DOT, tokenizer.DASH:
-				return p.parseRelationship()
 			case tokenizer.LANGLE, tokenizer.IDENTIFIER:
 				return nil, nil
 			default:
@@ -89,17 +87,20 @@ func (p *Parser) disambiguateIdent() (ast.Statement, error) {
 				return nil, identError(after, tok, "must be either relationship continuation or generic identifier")
 			}
 		case tokenizer.HASH:
-			tok := p.stream.PeekTokenAt(offset + 2)
-			if tok.Type == tokenizer.DASH || tok.Type == tokenizer.DOT {
-				return p.parseRelationship()
+			tok := p.stream.PeekAt(offset + 2)
+			if tok.Type != tokenizer.DASH && tok.Type != tokenizer.DOT {
+				return nil, nil
 			}
 		default:
-			if isRelStartArrow(after) {
-				return p.parseRelationship()
+			if !isRelStartArrow(after) {
+				return nil, nil
 			}
 		}
+	default:
+		return nil, nil
 	}
-	return nil, nil
+	l := p.readLine()
+	return parseRelationship(&l, p.separator, &p.ast.Diagnostics)
 }
 
 // At line end, keep the detached line's diagnostic position before trailing trivia.

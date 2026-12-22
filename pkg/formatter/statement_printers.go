@@ -423,8 +423,8 @@ func printContainer(s *formatterState, cont *ast.Container) {
 }
 
 func printArrowAttributes(s *formatterState, rel *ast.Relationship) {
-	if rel.ArrowStyle != nil && !rel.ArrowStyle.IsEmpty() {
-		style := rel.ArrowStyle
+	if rel.Arrow.Style != nil && !rel.Arrow.Style.IsEmpty() {
+		style := rel.Arrow.Style
 		s.buf.WriteByte('[')
 		first := true
 		if style.LineStyle != ast.LinePlain {
@@ -501,24 +501,24 @@ func printRelationship(s *formatterState, rel *ast.Relationship) {
 		fmt.Fprintf(&s.buf, " %q", rel.MultLHS.Raw)
 	}
 	s.buf.WriteString(" ")
-	lbrCount := rel.BodyCount / 2
-	rbrCount := rel.BodyCount - lbrCount
+	lbrCount := rel.Arrow.BodyCount / 2
+	rbrCount := rel.Arrow.BodyCount - lbrCount
 
-	switch rel.LArrow {
+	switch rel.Arrow.Left {
 	case '<', '}', 'o', 'x', '*', '+', '^', '#':
-		s.buf.WriteRune(rel.LArrow)
+		s.buf.WriteRune(rel.Arrow.Left)
 	case '|':
 		s.buf.WriteString("<|")
 	}
-	s.buf.WriteString(strings.Repeat(string(rel.Body), lbrCount))
-	if rel.Direction != ast.DirectionUnknown {
-		s.buf.WriteString(arrowDirection(rel.Direction))
+	s.buf.WriteString(strings.Repeat(string(rel.Arrow.Body), lbrCount))
+	if rel.Arrow.Direction != ast.DirectionUnknown {
+		s.buf.WriteString(arrowDirection(rel.Arrow.Direction))
 	}
 	printArrowAttributes(s, rel)
-	s.buf.WriteString(strings.Repeat(string(rel.Body), rbrCount))
-	switch rel.RArrow {
+	s.buf.WriteString(strings.Repeat(string(rel.Arrow.Body), rbrCount))
+	switch rel.Arrow.Right {
 	case '>', '{', 'o', 'x', '*', '+', '^', '#':
-		s.buf.WriteRune(rel.RArrow)
+		s.buf.WriteRune(rel.Arrow.Right)
 	case '|':
 		s.buf.WriteString("|>")
 	}

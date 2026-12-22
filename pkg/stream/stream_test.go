@@ -15,7 +15,7 @@ func TestNewTokenStream(t *testing.T) {
 	require.Equal(t, tokenizer.EOF, tok.Type)
 }
 
-func TestPeekTokenAt(t *testing.T) {
+func TestPeekAt(t *testing.T) {
 	ts := NewTokenStream("package .\nset separator ::\npackage :: .")
 	seq := []tokenizer.Token{
 		{Type: tokenizer.IDENTIFIER, Literal: "package"},

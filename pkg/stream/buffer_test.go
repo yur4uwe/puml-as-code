@@ -18,7 +18,7 @@ func TestLookaheadRemainsStableThroughEOF(t *testing.T) {
 		require.Equal(t, eof, ts.PeekRawTokenAt(200))
 	}
 	require.Equal(t, "A", ts.Emit().Literal)
-	require.Equal(t, "B", ts.PeekTokenAt(1).Literal)
+	require.Equal(t, "B", ts.PeekAt(1).Literal)
 	require.Equal(t, tokenizer.NEWLINE, ts.Emit().Type)
 	require.Len(t, ts.DumpCollectedTrivia(), 1)
 	require.Equal(t, "B", ts.Emit().Literal)
@@ -54,7 +54,7 @@ func BenchmarkEmitWithLookahead(b *testing.B) {
 	src := strings.Repeat("class User {\n+id string\n}\n", 128)
 	for b.Loop() {
 		ts := NewTokenStream(src)
-		for ts.PeekTokenAt(3).Type != tokenizer.EOF {
+		for ts.PeekAt(3).Type != tokenizer.EOF {
 			ts.Emit()
 		}
 	}

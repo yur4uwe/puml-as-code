@@ -22,102 +22,111 @@ func TestDisambiguateIdent_Relationships(t *testing.T) {
 			name:  "simple solid arrow",
 			input: "User --> Order",
 			want: &ast.Relationship{
-				LHS:       identRef("User"),
-				Body:      '-',
-				RArrow:    '>',
-				BodyCount: 2,
-				TypeRHS:   ast.RelationAssociation,
-				RHS:       identRef("Order"),
+				LHS: identRef("User"),
+				RHS: identRef("Order"),
+				Arrow: ast.Arrow{
+					Body:      '-',
+					Right:     '>',
+					BodyCount: 2,
+				},
 			},
 		},
 		{
 			name:  "contextual keyword as LHS relationship",
 			input: "class --> Order",
 			want: &ast.Relationship{
-				LHS:       identRef("class"),
-				Body:      '-',
-				RArrow:    '>',
-				BodyCount: 2,
-				TypeRHS:   ast.RelationAssociation,
-				RHS:       identRef("Order"),
+				LHS: identRef("class"),
+				RHS: identRef("Order"),
+				Arrow: ast.Arrow{
+					Body:      '-',
+					Right:     '>',
+					BodyCount: 2,
+				},
 			},
 		},
 		{
 			name:  "contextual keyword with dash link",
 			input: "class - cls",
 			want: &ast.Relationship{
-				LHS:       identRef("class"),
-				Body:      '-',
-				BodyCount: 1,
-				RHS:       identRef("cls"),
+				LHS: identRef("class"),
+				RHS: identRef("cls"),
+				Arrow: ast.Arrow{
+					Body:      '-',
+					BodyCount: 1,
+				},
 			},
 		},
 		{
 			name:  "relationship with LHS multiplicity",
 			input: `User "1" --> "*" Order`,
 			want: &ast.Relationship{
-				LHS:       identRef("User"),
-				MultLHS:   ast.Cardinality{Raw: "1", Min: 1, Max: 1},
-				Body:      '-',
-				RArrow:    '>',
-				BodyCount: 2,
-				TypeRHS:   ast.RelationAssociation,
-				MultRHS:   ast.Cardinality{Raw: "*", Min: 0, Max: -1},
-				RHS:       identRef("Order"),
+				LHS:     identRef("User"),
+				MultLHS: ast.Cardinality{Raw: "1", Min: 1, Max: 1},
+				MultRHS: ast.Cardinality{Raw: "*", Min: 0, Max: -1},
+				RHS:     identRef("Order"),
+				Arrow: ast.Arrow{
+					Body:      '-',
+					Right:     '>',
+					BodyCount: 2,
+				},
 			},
 		},
 		{
 			name:  "relationship with left extension arrow and multiplicity",
 			input: `User "1" <|-- "*" Order`,
 			want: &ast.Relationship{
-				LHS:       identRef("User"),
-				MultLHS:   ast.Cardinality{Raw: "1", Min: 1, Max: 1},
-				LArrow:    '|',
-				Body:      '-',
-				BodyCount: 2,
-				TypeLHS:   ast.RelationInheritance,
-				MultRHS:   ast.Cardinality{Raw: "*", Min: 0, Max: -1},
-				RHS:       identRef("Order"),
+				LHS:     identRef("User"),
+				MultLHS: ast.Cardinality{Raw: "1", Min: 1, Max: 1},
+				MultRHS: ast.Cardinality{Raw: "*", Min: 0, Max: -1},
+				RHS:     identRef("Order"),
+				Arrow: ast.Arrow{
+					Left:      '|',
+					Body:      '-',
+					BodyCount: 2,
+				},
 			},
 		},
 		{
 			name:  "relationship with left arrow and multiplicity",
 			input: `User "1" <-- "*" Order`,
 			want: &ast.Relationship{
-				LHS:       identRef("User"),
-				MultLHS:   ast.Cardinality{Raw: "1", Min: 1, Max: 1},
-				LArrow:    '<',
-				Body:      '-',
-				BodyCount: 2,
-				TypeLHS:   ast.RelationAssociation,
-				MultRHS:   ast.Cardinality{Raw: "*", Min: 0, Max: -1},
-				RHS:       identRef("Order"),
+				LHS:     identRef("User"),
+				MultLHS: ast.Cardinality{Raw: "1", Min: 1, Max: 1},
+				MultRHS: ast.Cardinality{Raw: "*", Min: 0, Max: -1},
+				RHS:     identRef("Order"),
+				Arrow: ast.Arrow{
+					Left:      '<',
+					Body:      '-',
+					BodyCount: 2,
+				},
 			},
 		},
 		{
 			name:  "qualified relationship",
 			input: "net.http.Client --> Server",
 			want: &ast.Relationship{
-				LHS:       identRef("Client", "net", "http"),
-				Body:      '-',
-				RArrow:    '>',
-				BodyCount: 2,
-				TypeRHS:   ast.RelationAssociation,
-				RHS:       identRef("Server"),
+				LHS: identRef("Client", "net", "http"),
+				RHS: identRef("Server"),
+				Arrow: ast.Arrow{
+					Body:      '-',
+					Right:     '>',
+					BodyCount: 2,
+				},
 			},
 		},
 		{
 			name:  "qualified relationship with multiplicity",
 			input: `net.http.Client "1" --> "*" Server`,
 			want: &ast.Relationship{
-				LHS:       identRef("Client", "net", "http"),
-				MultLHS:   ast.Cardinality{Raw: "1", Min: 1, Max: 1},
-				Body:      '-',
-				RArrow:    '>',
-				BodyCount: 2,
-				TypeRHS:   ast.RelationAssociation,
-				MultRHS:   ast.Cardinality{Raw: "*", Min: 0, Max: -1},
-				RHS:       identRef("Server"),
+				LHS:     identRef("Client", "net", "http"),
+				MultLHS: ast.Cardinality{Raw: "1", Min: 1, Max: 1},
+				MultRHS: ast.Cardinality{Raw: "*", Min: 0, Max: -1},
+				RHS:     identRef("Server"),
+				Arrow: ast.Arrow{
+					Body:      '-',
+					Right:     '>',
+					BodyCount: 2,
+				},
 			},
 		},
 	}
@@ -236,11 +245,11 @@ func TestDisambiguateIdent_Delegation(t *testing.T) {
 				stream:  stream.NewTokenStream(tc.input),
 				ast:     &ast.Diagram{},
 			}
-			firstTok := p.stream.PeekTokenAt(0)
+			firstTok := p.stream.PeekAt(0)
 			stmt, err := p.disambiguateIdent()
 			require.NoError(t, err)
 			require.Nil(t, stmt)
-			require.Equal(t, firstTok, p.stream.PeekTokenAt(0))
+			require.Equal(t, firstTok, p.stream.PeekAt(0))
 		})
 	}
 }
@@ -285,7 +294,7 @@ func TestDisambiguateIdent_CommentsAndWarnings(t *testing.T) {
 func TestDisambiguateIdent_LineBoundary(t *testing.T) {
 	p := NewParser(dialect.NewGoDialect())
 	p.stream = stream.NewTokenStream("pkg.User  ' trailing\n--> Other")
-	end := p.stream.PeekTokenAt(2).Span.End
+	end := p.stream.PeekAt(2).Span.End
 	_, err := p.disambiguateIdent()
 	require.ErrorContains(t, err, "expected relationship arrow or ':'")
 	require.Equal(t, end, err.(ParserError).Span.Start)
@@ -338,12 +347,13 @@ func TestDisambiguateIdent_CustomPackageSeparatorDash(t *testing.T) {
 		require.NoError(t, err)
 
 		want := &ast.Relationship{
-			LHS:       identRef("left", "note"),
-			Body:      '-',
-			RArrow:    '>',
-			BodyCount: 1,
-			TypeRHS:   ast.RelationAssociation,
-			RHS:       identRef("text"),
+			LHS: identRef("left", "note"),
+			RHS: identRef("text"),
+			Arrow: ast.Arrow{
+				Body:      '-',
+				Right:     '>',
+				BodyCount: 1,
+			},
 		}
 		testutil.SemanticEqual(t, want, stmt)
 	})
@@ -360,15 +370,16 @@ func TestDisambiguateIdent_CustomPackageSeparatorDash(t *testing.T) {
 		require.NoError(t, err)
 
 		want := &ast.Relationship{
-			LHS:       identRef("note"),
-			Body:      '-',
-			RArrow:    '>',
-			BodyCount: 2,
-			ArrowStyle: &ast.ArrowStyle{
-				LineStyle: ast.LineBold,
+			LHS: identRef("note"),
+			RHS: identRef("text"),
+			Arrow: ast.Arrow{
+				Body:      '-',
+				Right:     '>',
+				BodyCount: 2,
+				Style: &ast.ArrowStyle{
+					LineStyle: ast.LineBold,
+				},
 			},
-			TypeRHS: ast.RelationAssociation,
-			RHS:     identRef("text"),
 		}
 		testutil.SemanticEqual(t, want, stmt)
 	})

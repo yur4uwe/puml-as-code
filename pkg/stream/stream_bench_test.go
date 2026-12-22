@@ -24,6 +24,6 @@ func BenchmarkTokenStream_Peek(b *testing.B) {
 	ts := NewTokenStream(fixtures.ComprehensivePUML)
 	b.ReportAllocs()
 	for b.Loop() {
-		_ = ts.PeekTokenAt(10)
+		_ = ts.PeekAt(10)
 	}
 }

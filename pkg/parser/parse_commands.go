@@ -193,7 +193,7 @@ func (p *Parser) parseLayoutStatement() (block *ast.TextBlock, err error) {
 	kwTok := first
 	hasAlignment := keyword.Classify(first.Literal) == keyword.Direction
 	if hasAlignment {
-		switch keyword.Classify(p.stream.PeekTokenAt(0).Literal) {
+		switch keyword.Classify(p.stream.PeekAt(0).Literal) {
 		case keyword.Header, keyword.Footer, keyword.Legend, keyword.Title, keyword.Caption:
 			kwTok = p.stream.Emit()
 		default:
@@ -219,7 +219,7 @@ func (p *Parser) parseLayoutStatement() (block *ast.TextBlock, err error) {
 
 	// Consume any trailing alignment modifiers on the opener line (e.g. "legend top left", "header center")
 	for !p.stream.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF) {
-		peekTok := p.stream.PeekTokenAt(0)
+		peekTok := p.stream.PeekAt(0)
 		h, v, isAlign := parseLayoutAlignmentToken(peekTok, blockKind)
 		if !isAlign {
 			break

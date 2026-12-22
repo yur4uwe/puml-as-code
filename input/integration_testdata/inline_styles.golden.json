@@ -1513,39 +1513,40 @@
           }
         }
       },
-      "TypeRHS": "association",
       "MultLHS": null,
       "MultRHS": null,
-      "ArrowSpan": {
-        "Start": {
-          "Line": 47,
-          "Col": 13,
-          "Offset": 883
-        },
-        "End": {
-          "Line": 47,
-          "Col": 24,
-          "Offset": 894
-        }
-      },
-      "ArrowStyle": {
+      "Arrow": {
         "Span": {
           "Start": {
             "Line": 47,
-            "Col": 14,
-            "Offset": 884
+            "Col": 13,
+            "Offset": 883
           },
           "End": {
             "Line": 47,
-            "Col": 22,
-            "Offset": 892
+            "Col": 24,
+            "Offset": 894
           }
         },
-        "LineStyle": "dashed"
+        "Style": {
+          "Span": {
+            "Start": {
+              "Line": 47,
+              "Col": 14,
+              "Offset": 884
+            },
+            "End": {
+              "Line": 47,
+              "Col": 22,
+              "Offset": 892
+            }
+          },
+          "LineStyle": "dashed"
+        },
+        "Body": 45,
+        "BodyCount": 2,
+        "Right": 62
       },
-      "Body": 45,
-      "BodyCount": 2,
-      "RArrow": 62,
       "NodeSpan": {
         "Start": {
           "Line": 47,
@@ -1594,53 +1595,54 @@
           }
         }
       },
-      "TypeRHS": "association",
       "MultLHS": null,
       "MultRHS": null,
-      "ArrowSpan": {
-        "Start": {
-          "Line": 48,
-          "Col": 15,
-          "Offset": 925
-        },
-        "End": {
-          "Line": 48,
-          "Col": 24,
-          "Offset": 934
-        }
-      },
-      "ArrowStyle": {
+      "Arrow": {
         "Span": {
           "Start": {
             "Line": 48,
-            "Col": 16,
-            "Offset": 926
+            "Col": 15,
+            "Offset": 925
           },
           "End": {
             "Line": 48,
-            "Col": 22,
-            "Offset": 932
+            "Col": 24,
+            "Offset": 934
           }
         },
-        "LineColor": {
-          "Literal": "red",
-          "ColorSpan": {
+        "Style": {
+          "Span": {
             "Start": {
               "Line": 48,
-              "Col": 18,
-              "Offset": 928
+              "Col": 16,
+              "Offset": 926
             },
             "End": {
               "Line": 48,
-              "Col": 21,
-              "Offset": 931
+              "Col": 22,
+              "Offset": 932
+            }
+          },
+          "LineColor": {
+            "Literal": "red",
+            "ColorSpan": {
+              "Start": {
+                "Line": 48,
+                "Col": 18,
+                "Offset": 928
+              },
+              "End": {
+                "Line": 48,
+                "Col": 21,
+                "Offset": 931
+              }
             }
           }
-        }
+        },
+        "Body": 45,
+        "BodyCount": 2,
+        "Right": 62
       },
-      "Body": 45,
-      "BodyCount": 2,
-      "RArrow": 62,
       "NodeSpan": {
         "Start": {
           "Line": 48,
@@ -1689,39 +1691,40 @@
           }
         }
       },
-      "TypeRHS": "association",
       "MultLHS": null,
       "MultRHS": null,
-      "ArrowSpan": {
-        "Start": {
-          "Line": 49,
-          "Col": 17,
-          "Offset": 969
-        },
-        "End": {
-          "Line": 49,
-          "Col": 33,
-          "Offset": 985
-        }
-      },
-      "ArrowStyle": {
+      "Arrow": {
         "Span": {
           "Start": {
             "Line": 49,
-            "Col": 18,
-            "Offset": 970
+            "Col": 17,
+            "Offset": 969
           },
           "End": {
             "Line": 49,
-            "Col": 31,
-            "Offset": 983
+            "Col": 33,
+            "Offset": 985
           }
         },
-        "Thickness": 2
+        "Style": {
+          "Span": {
+            "Start": {
+              "Line": 49,
+              "Col": 18,
+              "Offset": 970
+            },
+            "End": {
+              "Line": 49,
+              "Col": 31,
+              "Offset": 983
+            }
+          },
+          "Thickness": 2
+        },
+        "Body": 45,
+        "BodyCount": 2,
+        "Right": 62
       },
-      "Body": 45,
-      "BodyCount": 2,
-      "RArrow": 62,
       "NodeSpan": {
         "Start": {
           "Line": 49,
@@ -1770,55 +1773,56 @@
           }
         }
       },
-      "TypeRHS": "association",
       "MultLHS": null,
       "MultRHS": null,
-      "ArrowSpan": {
-        "Start": {
-          "Line": 50,
-          "Col": 22,
-          "Offset": 1030
-        },
-        "End": {
-          "Line": 50,
-          "Col": 49,
-          "Offset": 1057
-        }
-      },
-      "ArrowStyle": {
+      "Arrow": {
         "Span": {
           "Start": {
             "Line": 50,
-            "Col": 23,
-            "Offset": 1031
+            "Col": 22,
+            "Offset": 1030
           },
           "End": {
             "Line": 50,
-            "Col": 47,
-            "Offset": 1055
+            "Col": 49,
+            "Offset": 1057
           }
         },
-        "LineColor": {
-          "Literal": "blue",
-          "ColorSpan": {
+        "Style": {
+          "Span": {
             "Start": {
               "Line": 50,
-              "Col": 30,
-              "Offset": 1038
+              "Col": 23,
+              "Offset": 1031
             },
             "End": {
               "Line": 50,
-              "Col": 34,
-              "Offset": 1042
+              "Col": 47,
+              "Offset": 1055
             }
-          }
+          },
+          "LineColor": {
+            "Literal": "blue",
+            "ColorSpan": {
+              "Start": {
+                "Line": 50,
+                "Col": 30,
+                "Offset": 1038
+              },
+              "End": {
+                "Line": 50,
+                "Col": 34,
+                "Offset": 1042
+              }
+            }
+          },
+          "LineStyle": "bold",
+          "Thickness": 3
         },
-        "LineStyle": "bold",
-        "Thickness": 3
+        "Body": 45,
+        "BodyCount": 2,
+        "Right": 62
       },
-      "Body": 45,
-      "BodyCount": 2,
-      "RArrow": 62,
       "NodeSpan": {
         "Start": {
           "Line": 50,
@@ -1867,24 +1871,25 @@
           }
         }
       },
-      "TypeRHS": "association",
       "MultLHS": null,
       "MultRHS": null,
-      "ArrowSpan": {
-        "Start": {
-          "Line": 51,
-          "Col": 16,
-          "Offset": 1090
+      "Arrow": {
+        "Span": {
+          "Start": {
+            "Line": 51,
+            "Col": 16,
+            "Offset": 1090
+          },
+          "End": {
+            "Line": 51,
+            "Col": 19,
+            "Offset": 1093
+          }
         },
-        "End": {
-          "Line": 51,
-          "Col": 19,
-          "Offset": 1093
-        }
+        "Body": 45,
+        "BodyCount": 2,
+        "Right": 62
       },
-      "Body": 45,
-      "BodyCount": 2,
-      "RArrow": 62,
       "Style": {
         "Span": {
           "Start": {
@@ -1962,24 +1967,25 @@
           }
         }
       },
-      "TypeRHS": "association",
       "MultLHS": null,
       "MultRHS": null,
-      "ArrowSpan": {
-        "Start": {
-          "Line": 52,
-          "Col": 9,
-          "Offset": 1120
+      "Arrow": {
+        "Span": {
+          "Start": {
+            "Line": 52,
+            "Col": 9,
+            "Offset": 1120
+          },
+          "End": {
+            "Line": 52,
+            "Col": 12,
+            "Offset": 1123
+          }
         },
-        "End": {
-          "Line": 52,
-          "Col": 12,
-          "Offset": 1123
-        }
+        "Body": 45,
+        "BodyCount": 2,
+        "Right": 62
       },
-      "Body": 45,
-      "BodyCount": 2,
-      "RArrow": 62,
       "Style": {
         "Span": {
           "Start": {
@@ -2073,55 +2079,56 @@
           }
         }
       },
-      "TypeRHS": "association",
       "MultLHS": null,
       "MultRHS": null,
-      "ArrowSpan": {
-        "Start": {
-          "Line": 53,
-          "Col": 12,
-          "Offset": 1182
-        },
-        "End": {
-          "Line": 53,
-          "Col": 40,
-          "Offset": 1210
-        }
-      },
-      "ArrowStyle": {
+      "Arrow": {
         "Span": {
           "Start": {
             "Line": 53,
-            "Col": 13,
-            "Offset": 1183
+            "Col": 12,
+            "Offset": 1182
           },
           "End": {
             "Line": 53,
-            "Col": 38,
-            "Offset": 1208
+            "Col": 40,
+            "Offset": 1210
           }
         },
-        "LineColor": {
-          "Literal": "red",
-          "ColorSpan": {
+        "Style": {
+          "Span": {
             "Start": {
               "Line": 53,
-              "Col": 22,
-              "Offset": 1192
+              "Col": 13,
+              "Offset": 1183
             },
             "End": {
               "Line": 53,
-              "Col": 25,
-              "Offset": 1195
+              "Col": 38,
+              "Offset": 1208
             }
-          }
+          },
+          "LineColor": {
+            "Literal": "red",
+            "ColorSpan": {
+              "Start": {
+                "Line": 53,
+                "Col": 22,
+                "Offset": 1192
+              },
+              "End": {
+                "Line": 53,
+                "Col": 25,
+                "Offset": 1195
+              }
+            }
+          },
+          "LineStyle": "dashed",
+          "Thickness": 2
         },
-        "LineStyle": "dashed",
-        "Thickness": 2
+        "Body": 45,
+        "BodyCount": 2,
+        "Right": 62
       },
-      "Body": 45,
-      "BodyCount": 2,
-      "RArrow": 62,
       "Style": {
         "Span": {
           "Start": {

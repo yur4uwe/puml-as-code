@@ -28,7 +28,7 @@ func (p *Parser) parseSkinparamTarget() ([]tokenizer.Token, *ast.Stereotype, err
 
 	// Collect contiguous key tokens (e.g. "class.BackgroundColor")
 	for {
-		nextTok := p.stream.PeekTokenAt(0)
+		nextTok := p.stream.PeekAt(0)
 		if nextTok.Span.Start.Offset != prevTokEnd {
 			break
 		}
@@ -57,7 +57,7 @@ func (p *Parser) parseSkinparamTarget() ([]tokenizer.Token, *ast.Stereotype, err
 	}
 
 	if stereo != nil && p.stream.AssertTypeSeq(tokenizer.LANGLE, tokenizer.LANGLE) {
-		return tokens, stereo, NewParserError(p.stream.PeekTokenAt(0), "multiple stereotypes")
+		return tokens, stereo, NewParserError(p.stream.PeekAt(0), "multiple stereotypes")
 	}
 	if stereo == nil {
 		var err error
@@ -95,7 +95,7 @@ func (p *Parser) parseSkinparamStatement(isRoot bool) (stmt ast.Statement, err e
 		}
 
 		if p.atStatementEnd() {
-			nextTok := p.stream.PeekTokenAt(0)
+			nextTok := p.stream.PeekAt(0)
 			return nil, NewParserError(nextTok, "Expected target or parameter after skinparam")
 		}
 	}
@@ -147,7 +147,7 @@ func (p *Parser) parseSkinparamBlockMembers(block *ast.SkinparamBlock) {
 			break
 		}
 
-		tok := p.stream.PeekTokenAt(0)
+		tok := p.stream.PeekAt(0)
 		switch tok.Type {
 		case tokenizer.NEWLINE, tokenizer.SEMICOLON:
 			p.stream.Emit()

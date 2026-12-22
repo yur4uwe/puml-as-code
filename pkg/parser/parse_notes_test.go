@@ -203,7 +203,7 @@ func TestParseNote(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := NewParser(dialect.NewGoDialect())
 			p.stream = stream.NewTokenStream(tc.input)
-			tok := p.stream.PeekTokenAt(0)
+			tok := p.stream.PeekAt(0)
 			require.Equal(t, keyword.Note, keyword.Classify(tok.Literal), "First token must be 'note' for test input: %q", tc.input)
 
 			got, err := p.parseNote()
@@ -465,7 +465,7 @@ func TestParseNote_Errors(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			tok := p.stream.PeekTokenAt(0)
+			tok := p.stream.PeekAt(0)
 			require.Equal(t, keyword.Note, keyword.Classify(tok.Literal))
 
 			got, err := p.parseNote()
@@ -643,7 +643,7 @@ func TestParseNote_Recovery(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			tok := p.stream.PeekTokenAt(0)
+			tok := p.stream.PeekAt(0)
 			require.Equal(t, keyword.Note, keyword.Classify(tok.Literal))
 
 			got, err := p.parseNote()
@@ -661,12 +661,12 @@ func TestParseNote_Recovery(t *testing.T) {
 			}
 
 			if tc.bs == expectSingleLine {
-				require.Equal(t, tokenizer.NEWLINE, p.stream.PeekTokenAt(0).Type, "expected next token to be NEWLINE after recovery")
+				require.Equal(t, tokenizer.NEWLINE, p.stream.PeekAt(0).Type, "expected next token to be NEWLINE after recovery")
 				p.stream.Emit() // consume newline
 			}
 
 			// Canary assertion: next token must parse cleanly as NextClass
-			nextTok := p.stream.PeekTokenAt(0)
+			nextTok := p.stream.PeekAt(0)
 			require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
 			nextEnt, err := p.parseEntity()
 			require.NoError(t, err)

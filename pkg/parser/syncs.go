@@ -30,7 +30,7 @@ func (p *Parser) syncToNoteBody() []tokenizer.Token {
 		tokenizer.NEWLINE,
 		tokenizer.EOF,
 	) && !p.isEndMarker() {
-		if p.stream.AssertType(tokenizer.COLON) && p.stream.PeekTokenAt(1).Type != tokenizer.COLON {
+		if p.stream.AssertType(tokenizer.COLON) && p.stream.PeekAt(1).Type != tokenizer.COLON {
 			break
 		}
 		consumed = append(consumed, p.stream.Emit())

@@ -38,7 +38,7 @@ func TestParseContainer(t *testing.T) {
 		},
 		{
 			name:   "together with single class",
-			input:  "together { class A }",
+			input:  "together {\nclass A\n}",
 			kwType: keyword.Together,
 			want: ast.Container{
 				Kind: ast.ContainerTogether,
@@ -112,7 +112,7 @@ func TestParseContainer(t *testing.T) {
 		},
 		{
 			name:   "package body with relationship and nested package",
-			input:  "package mypkg { class A together { class B } A -> B\n}",
+			input:  "package mypkg {\nclass A\ntogether {\nclass B\n}\nA -> B\n}",
 			kwType: keyword.Package,
 			want: ast.Container{
 				Identifier: identRef("mypkg"),
@@ -132,19 +132,20 @@ func TestParseContainer(t *testing.T) {
 						},
 					},
 					&ast.Relationship{
-						LHS:       identRef("A"),
-						RHS:       identRef("B"),
-						Body:      '-',
-						RArrow:    '>',
-						BodyCount: 1,
-						TypeRHS:   ast.RelationAssociation,
+						LHS: identRef("A"),
+						RHS: identRef("B"),
+						Arrow: ast.Arrow{
+							Body:      '-',
+							Right:     '>',
+							BodyCount: 1,
+						},
 					},
 				},
 			},
 		},
 		{
 			name:   "package with the keyword as a name in relationship",
-			input:  "package p { class folder {} folder --> p }",
+			input:  "package p {\nclass folder {}\nfolder --> p\n}",
 			kwType: keyword.Package,
 			want: ast.Container{
 				Identifier: identRef("p"),
@@ -155,12 +156,13 @@ func TestParseContainer(t *testing.T) {
 						Kind:       ast.EntityClass,
 					},
 					&ast.Relationship{
-						LHS:       identRef("folder"),
-						RHS:       identRef("p"),
-						Body:      '-',
-						BodyCount: 2,
-						RArrow:    '>',
-						TypeRHS:   ast.RelationAssociation,
+						LHS: identRef("folder"),
+						RHS: identRef("p"),
+						Arrow: ast.Arrow{
+							Body:      '-',
+							BodyCount: 2,
+							Right:     '>',
+						},
 					},
 				},
 			},
@@ -175,8 +177,8 @@ func TestParseContainer(t *testing.T) {
 			},
 		},
 		{
-			name:   "package with same line body and color",
-			input:  "package mypkg #red { class A }",
+			name:   "package with body and color",
+			input:  "package mypkg #red {\nclass A\n}",
 			kwType: keyword.Package,
 			want: ast.Container{
 				Kind:       ast.ContainerPackage,
@@ -193,7 +195,7 @@ func TestParseContainer(t *testing.T) {
 		// --- Container keyword coverage ---
 		{
 			name:   "folder with body",
-			input:  "folder myfolder { class A }",
+			input:  "folder myfolder {\nclass A\n}",
 			kwType: keyword.Folder,
 			want: ast.Container{
 				Kind:       ast.ContainerFolder,
@@ -208,7 +210,7 @@ func TestParseContainer(t *testing.T) {
 		},
 		{
 			name:   "frame with body",
-			input:  "frame myframe { class A }",
+			input:  "frame myframe {\nclass A\n}",
 			kwType: keyword.Frame,
 			want: ast.Container{
 				Kind:       ast.ContainerFrame,
@@ -223,7 +225,7 @@ func TestParseContainer(t *testing.T) {
 		},
 		{
 			name:   "rectangle with body",
-			input:  "rectangle myrect { class A }",
+			input:  "rectangle myrect {\nclass A\n}",
 			kwType: keyword.Rectangle,
 			want: ast.Container{
 				Kind:       ast.ContainerRectangle,
@@ -238,7 +240,7 @@ func TestParseContainer(t *testing.T) {
 		},
 		{
 			name:   "cloud with body",
-			input:  "cloud mycloud { class A }",
+			input:  "cloud mycloud {\nclass A\n}",
 			kwType: keyword.Cloud,
 			want: ast.Container{
 				Kind:       ast.ContainerCloud,
@@ -253,7 +255,7 @@ func TestParseContainer(t *testing.T) {
 		},
 		{
 			name:   "database with body",
-			input:  "database mydb { class A }",
+			input:  "database mydb {\nclass A\n}",
 			kwType: keyword.Database,
 			want: ast.Container{
 				Kind:       ast.ContainerDatabase,
@@ -268,7 +270,7 @@ func TestParseContainer(t *testing.T) {
 		},
 		{
 			name:   "node with body",
-			input:  "node mynode { class A }",
+			input:  "node mynode {\nclass A\n}",
 			kwType: keyword.Node,
 			want: ast.Container{
 				Kind:       ast.ContainerNode,
@@ -283,7 +285,7 @@ func TestParseContainer(t *testing.T) {
 		},
 		{
 			name:   "namespace with body",
-			input:  "namespace myns { class A }",
+			input:  "namespace myns {\nclass A\n}",
 			kwType: keyword.Namespace,
 			want: ast.Container{
 				Kind:       ast.ContainerNamespace,
@@ -322,7 +324,7 @@ func TestParseContainer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := NewParser(dialect.NewGoDialect())
 			p.stream = stream.NewTokenStream(tc.input)
-			tok := p.stream.PeekTokenAt(0)
+			tok := p.stream.PeekAt(0)
 			require.Equal(t, tc.kwType, keyword.Classify(tok.Literal))
 
 			got, err := p.parseContainer()
@@ -360,7 +362,7 @@ func TestParseContainer_Errors(t *testing.T) {
 		},
 		{
 			name:        "package unclosed body",
-			input:       "package mypkg { class A",
+			input:       "package mypkg {\nclass A",
 			kwType:      keyword.Package,
 			bs:          expectBlockUnclosed,
 			errContains: "unclosed package: expected }",
@@ -384,7 +386,7 @@ func TestParseContainer_Errors(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			tok := p.stream.PeekTokenAt(0)
+			tok := p.stream.PeekAt(0)
 			require.Equal(t, tc.kwType, keyword.Classify(tok.Literal))
 
 			got, err := p.parseContainer()
@@ -410,6 +412,28 @@ func TestParseContainer_Errors(t *testing.T) {
 			require.NotEmpty(t, p.ast.Diagnostics)
 			require.Contains(t, p.ast.Diagnostics[0].Message, tc.errContains)
 			testutil.SemanticEqual(t, tc.want, got)
+		})
+	}
+}
+
+func TestContainerLineBoundaries(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{"package P {}", ""},
+		{"package P { class A\n}", "container statements must start on a new line"},
+		{"package P {\nclass A }", "closing brace must start a new line"},
+		{"package P {\nA --> B }", "closing brace must start a new line"},
+		{"package P {\nA }--{ B\n}", ""},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			diagram, err := NewParser(dialect.NewGoDialect()).Parse("@startuml\n" + tc.input + "\nclass Next\n@enduml")
+			if tc.want == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.want)
+				require.Len(t, diagram.Diagnostics, 1)
+			}
+			require.Len(t, diagram.Statements, 4)
+			require.Equal(t, "Next", diagram.Statements[2].(*ast.Entity).Identifier.EntityName())
 		})
 	}
 }
@@ -727,7 +751,7 @@ func TestParseContainer_Recovery(t *testing.T) {
 			}
 
 			// 1. Validate keyword
-			tok := p.stream.PeekTokenAt(0)
+			tok := p.stream.PeekAt(0)
 			require.Equal(t, tc.kwType, keyword.Classify(tok.Literal))
 
 			// 2. Parse unit under test
@@ -761,11 +785,11 @@ func TestParseContainer_Recovery(t *testing.T) {
 				require.True(t, p.stream.AssertType(tokenizer.EOF), "expected stream to reach EOF on unclosed block")
 			} else {
 				// Next token must be the separating newline
-				require.Equal(t, tokenizer.NEWLINE, p.stream.PeekTokenAt(0).Type, "expected next token to be NEWLINE after recovery")
+				require.Equal(t, tokenizer.NEWLINE, p.stream.PeekAt(0).Type, "expected next token to be NEWLINE after recovery")
 
 				// 5. Canary assertion: consume newline and parse subsequent statement
 				p.stream.Emit()
-				nextTok := p.stream.PeekTokenAt(0)
+				nextTok := p.stream.PeekAt(0)
 				require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
 				nextEnt, err := p.parseEntity()
 				require.NoError(t, err)

@@ -27,9 +27,9 @@ func parseDirectiveL(l *Line) (ast.Statement, error) {
 func (p *Parser) parseDirective() (stmt ast.Statement, err error) {
 	defer p.syncOnError(&err)
 	tokExcl := p.stream.Emit()
-	directiveNameTok := p.stream.PeekTokenAt(0)
+	directiveNameTok := p.stream.PeekAt(0)
 	if directiveNameTok.Type != tokenizer.IDENTIFIER {
-		return nil, NewParserError(p.stream.PeekTokenAt(0), "Expected directive name")
+		return nil, NewParserError(p.stream.PeekAt(0), "Expected directive name")
 	}
 
 	if !areAdjacent(tokExcl, directiveNameTok) {

@@ -89,6 +89,16 @@ func (dl *DiagnosticList) RecordError(err error, span tokenizer.SourceSpan, node
 	})
 }
 
+func (dl *DiagnosticList) RecordInfo(err error, span tokenizer.SourceSpan, node Node) *Diagnostic {
+	return dl.RecordDiagnostic(&Diagnostic{
+		Severity: SeverityInfo,
+		Message:  err.Error(),
+		Span:     span,
+		Err:      err,
+		Node:     node,
+	})
+}
+
 // RecordErrorMessage records a new error at span.
 func (d *Diagram) RecordErrorMessage(span tokenizer.SourceSpan, node Node, message string) *Diagnostic {
 	return d.RecordError(errors.New(message), span, node)

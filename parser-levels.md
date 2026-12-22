@@ -18,26 +18,24 @@ Parse
     │   ├── parseEntity
     │   │   ├── parseEntityHeader
     │   │   │   ├── setAliasAndName
-    │   │   │   │   └── parseTargetRef
-    │   │   │   │       └── parseQualifiedName (TokenStream or Line)
+    │   │   │   │   └── parseTargetRef (tokenCursor)
+    │   │   │   │       └── parseQualifiedName (tokenCursor)
     │   │   │   ├── tryReadGeneric
     │   │   │   ├── tryReadTags
     │   │   │   ├── tryParseStereotype
     │   │   │   │   └── parseStereotypeSpotColor
     │   │   │   └── parseEntityStyle
-    │   │   │       ├── parseColorExpr
-    │   │   │       └── ast.LineStyleString
+    │   │   │       └── parseColorExpr (tokenCursor)
     │   │   ├── tryInterpretClassSeparator (Line)
     │   │   └── parseFieldOrMethod (Line)
     │   │       └── tryReadModifier (Line)
     │   └── disambiguateIdent
-    │       ├── parseRelationship
+    │       ├── parseRelationship (Line)
     │       │   ├── parseTargetRef (see above)
-    │       │   ├── parseArrowTokens
-    │       │   │   └── parseArrowAttributes
-    │       │   │       └── ast.LineStyleString
-    │       │   └── parseRelationshipStyle
-    │       │       ├── ast.LineStyleString
+    │       │   ├── parseCardinality (Line)
+    │       │   ├── parseArrow (Line)
+    │       │   │   └── parseArrowAttributes (Line)
+    │       │   └── parseRelationshipStyle (Line)
     │       │       └── parseColorExpr (see above)
     │       └── parseInlineMember (Line)
     │           ├── parseQualifiedName (see above)
@@ -70,8 +68,7 @@ Parse
         │   │   ├── tryReadTags (see above)
         │   │   ├── tryParseStereotype (see above)
         │   │   └── parseContainerStyle
-        │   │       ├── parseColorExpr (see above)
-        │   │       └── ast.LineStyleString
+        │   │       └── parseColorExpr (see above)
         │   └── parseContainerStatement
         │       ├── parseCommonPrefix (see above)
         │       ├── parseSkinparamRoot (see above)

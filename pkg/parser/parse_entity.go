@@ -15,7 +15,7 @@ func (p *Parser) parseEntityStyle() (*ast.EntityStyle, tokenizer.SourceSpan, err
 	p.stream.Emit() // #
 	entStyle := &ast.EntityStyle{}
 
-	tokenAfterHash := p.stream.PeekTokenAt(0)
+	tokenAfterHash := p.stream.PeekAt(0)
 	if tokenAfterHash.Type != tokenizer.IDENTIFIER && tokenAfterHash.Type != tokenizer.NUMBER {
 		goto trailingLine
 	}
@@ -24,7 +24,7 @@ func (p *Parser) parseEntityStyle() (*ast.EntityStyle, tokenizer.SourceSpan, err
 	switch tokenAfterHash.Literal {
 	case "back", "header", "line", "text":
 	default:
-		bg, err := p.parseColorExpr()
+		bg, err := parseColorExpr(p.stream)
 		if err != nil {
 			return entStyle, p.stream.LastSemanticToken().Span, err
 		}
@@ -71,11 +71,11 @@ func (p *Parser) parseEntityStyle() (*ast.EntityStyle, tokenizer.SourceSpan, err
 		}
 
 		if _, ok := p.stream.TryConsumeType(tokenizer.COLON); !ok {
-			peekTok := p.stream.PeekTokenAt(0)
+			peekTok := p.stream.PeekAt(0)
 			return entStyle, peekTok.Span, errors.New("missing colon after specified color target")
 		}
 
-		expr, err := p.parseColorExpr()
+		expr, err := parseColorExpr(p.stream)
 		if err != nil {
 			return entStyle, p.stream.LastSemanticToken().Span, err
 		}
@@ -116,12 +116,12 @@ trailingLine:
 			entStyle.LineStyle = ls
 
 			if _, ok := p.stream.TryConsumeType(tokenizer.RBRACKET); !ok {
-				peekTok := p.stream.PeekTokenAt(0)
+				peekTok := p.stream.PeekAt(0)
 				return entStyle, peekTok.Span, fmt.Errorf("unexpected token in line style syntax: %s(%s)", peekTok.Type, peekTok.Literal)
 			}
 		}
 
-		lineColorTok := p.stream.PeekTokenAt(0)
+		lineColorTok := p.stream.PeekAt(0)
 		if lineColorTok.Type != tokenizer.IDENTIFIER && lineColorTok.Type != tokenizer.NUMBER {
 			return entStyle, lineColorTok.Span, fmt.Errorf("unexpected token describing line color: %s(%s)", lineColorTok.Type, lineColorTok.Literal)
 		}
@@ -140,7 +140,7 @@ trailingLine:
 }
 
 func (p *Parser) setAliasAndName(ent *ast.Entity) error {
-	nameOrAlias := p.stream.PeekTokenAt(0)
+	nameOrAlias := p.stream.PeekAt(0)
 	switch nameOrAlias.Type {
 	case tokenizer.STRING:
 		if !ent.Alias.IsZero() {
@@ -152,7 +152,7 @@ func (p *Parser) setAliasAndName(ent *ast.Entity) error {
 		if !ent.Identifier.Name.IsZero() {
 			return NewParserError(nameOrAlias, "entity name already set")
 		}
-		targetRef, err := p.parseTargetRef()
+		targetRef, err := parseTargetRef(p.stream, p.separator)
 		if err != nil {
 			return err
 		}
@@ -220,7 +220,7 @@ func (p *Parser) parseEntityHeader(ent *ast.Entity) error {
 	}
 
 	if p.stream.AssertType(tokenizer.HASH) {
-		mark := p.mark(p.stream.PeekTokenAt(0))
+		mark := p.mark(p.stream.PeekAt(0))
 		style, _, err := p.parseEntityStyle()
 		if err != nil {
 			return err
@@ -233,7 +233,7 @@ func (p *Parser) parseEntityHeader(ent *ast.Entity) error {
 }
 
 func (p *Parser) parseEntity() (*ast.Entity, error) {
-	vis := mapTokenToVisibility(p.stream.PeekTokenAt(0).Type)
+	vis := mapTokenToVisibility(p.stream.PeekAt(0).Type)
 	if vis != ast.VisibilityUnknown {
 		p.stream.Emit()
 	}
@@ -253,7 +253,7 @@ func (p *Parser) parseEntity() (*ast.Entity, error) {
 	p.stream.EmitCommentToks()
 	ent.TrailingTrivia = p.dumpTrivia()
 	if !p.atStatementEnd() {
-		p.recordError(p.stream.PeekTokenAt(0), ent, "entity members must start on a new line")
+		p.recordError(p.stream.PeekAt(0), ent, "entity members must start on a new line")
 	}
 
 	unclosedBlockErr := ast.NewUnclosedBlockError("class", "}")

@@ -14,7 +14,7 @@ func (p *Parser) tryParseStereotype() (*ast.Stereotype, tokenizer.SourceSpan, er
 		return nil, tokenizer.SourceSpan{}, stream.ErrStartMarkerNotFound
 	}
 
-	mark := p.mark(p.stream.PeekTokenAt(0))
+	mark := p.mark(p.stream.PeekAt(0))
 
 	start := []tokenizer.TokenType{tokenizer.LANGLE, tokenizer.LANGLE}
 	end := []tokenizer.TokenType{tokenizer.RANGLE, tokenizer.RANGLE}
@@ -136,26 +136,28 @@ func parseStereotypeSpotColor(toks []tokenizer.Token) (*ast.ColorRef, error) {
 	}
 }
 
-func (p *Parser) parseColorExpr() (ast.ColorExpr, error) {
-	tok := p.stream.PeekTokenAt(0)
+func parseColorExpr(c tokenCursor) (ast.ColorExpr, error) {
+	tok := c.PeekAt(0)
 	if tok.Type != tokenizer.IDENTIFIER && tok.Type != tokenizer.NUMBER {
-		return nil, fmt.Errorf("unexpected token describing target color: %s(%s)", tok.Type, tok.Literal)
+		return nil, NewParserErrorf(tok, "unexpected token describing target color: %s(%s)", tok.Type, tok.Literal)
 	}
 
-	startCol := ast.FromToken(p.stream.Emit())
-	if !p.stream.AssertAnyType(tokenizer.SLASH, tokenizer.BACKSLASH, tokenizer.PIPE, tokenizer.DASH) {
+	startCol := ast.FromToken(c.Emit())
+	switch c.PeekAt(0).Type {
+	case tokenizer.SLASH, tokenizer.BACKSLASH, tokenizer.PIPE, tokenizer.DASH:
+	default:
 		return startCol, nil
 	}
 
-	gradType := ast.FromTokType(p.stream.Emit().Type)
-	endTok := p.stream.PeekTokenAt(0)
+	gradType := ast.FromTokType(c.Emit().Type)
+	endTok := c.PeekAt(0)
 	if endTok.Type != tokenizer.IDENTIFIER && endTok.Type != tokenizer.NUMBER {
-		return nil, fmt.Errorf("unexpected token describing target gradient end color: %s(%s)", endTok.Type, endTok.Literal)
+		return nil, NewParserErrorf(endTok, "unexpected token describing target gradient end color: %s(%s)", endTok.Type, endTok.Literal)
 	}
 
 	return &ast.GradientColor{
 		Start:     startCol,
-		End:       ast.FromToken(p.stream.Emit()),
+		End:       ast.FromToken(c.Emit()),
 		Direction: gradType,
 	}, nil
 }

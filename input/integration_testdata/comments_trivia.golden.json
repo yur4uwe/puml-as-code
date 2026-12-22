@@ -492,24 +492,25 @@
           }
         }
       },
-      "TypeRHS": "association",
       "MultLHS": null,
       "MultRHS": null,
-      "ArrowSpan": {
-        "Start": {
-          "Line": 22,
-          "Col": 5,
-          "Offset": 858
+      "Arrow": {
+        "Span": {
+          "Start": {
+            "Line": 22,
+            "Col": 5,
+            "Offset": 858
+          },
+          "End": {
+            "Line": 22,
+            "Col": 7,
+            "Offset": 860
+          }
         },
-        "End": {
-          "Line": 22,
-          "Col": 7,
-          "Offset": 860
-        }
+        "Body": 45,
+        "BodyCount": 1,
+        "Right": 62
       },
-      "Body": 45,
-      "BodyCount": 1,
-      "RArrow": 62,
       "Label": "invokes",
       "NodeSpan": {
         "Start": {

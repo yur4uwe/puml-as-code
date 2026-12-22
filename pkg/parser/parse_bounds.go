@@ -13,7 +13,7 @@ func (p *Parser) isStartMarker() bool {
 	if !p.stream.AssertType(tokenizer.AT) {
 		return false
 	}
-	tok := p.stream.PeekTokenAt(1)
+	tok := p.stream.PeekAt(1)
 	if tok.Type != tokenizer.IDENTIFIER {
 		return false
 	}
@@ -24,7 +24,7 @@ func (p *Parser) isEndMarker() bool {
 	if !p.stream.AssertType(tokenizer.AT) {
 		return false
 	}
-	tok := p.stream.PeekTokenAt(1)
+	tok := p.stream.PeekAt(1)
 	if tok.Type != tokenizer.IDENTIFIER {
 		return false
 	}

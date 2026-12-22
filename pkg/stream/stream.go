@@ -68,7 +68,7 @@ func (ts *TokenStream) ReadTokensBetween(start, end []tokenizer.TokenType, stopT
 		return nil, tokenizer.SourceSpan{}, ErrStartMarkerNotFound
 	}
 
-	startTok := ts.PeekTokenAt(0)
+	startTok := ts.PeekAt(0)
 	// 2. Consume start markers
 	for range start {
 		ts.Emit()

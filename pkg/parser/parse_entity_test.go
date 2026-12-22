@@ -194,7 +194,7 @@ func TestParseEntity(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := NewParser(dialect.NewGoDialect())
 			p.stream = stream.NewTokenStream(tc.input)
-			tok := p.stream.PeekTokenAt(0)
+			tok := p.stream.PeekAt(0)
 			require.Equal(t, tc.kwType, keyword.Classify(tok.Literal))
 
 			got, err := p.parseEntity()
@@ -343,7 +343,7 @@ func TestParseEntity_Errors(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			tok := p.stream.PeekTokenAt(0)
+			tok := p.stream.PeekAt(0)
 			require.Equal(t, keyword.Class, keyword.Classify(tok.Literal))
 
 			got, err := p.parseEntity()
@@ -580,7 +580,7 @@ func TestParseEntity_Recovery(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := NewParser(dialect.NewGoDialect())
 			p.stream = stream.NewTokenStream(tc.input)
-			tok := p.stream.PeekTokenAt(0)
+			tok := p.stream.PeekAt(0)
 			require.Equal(t, keyword.Class, keyword.Classify(tok.Literal))
 
 			got, err := p.parseEntity()
@@ -608,11 +608,11 @@ func TestParseEntity_Recovery(t *testing.T) {
 				require.True(t, p.stream.AssertType(tokenizer.EOF), "expected stream to reach EOF on unclosed block")
 			} else {
 				// The stream should now be positioned at the newline separating statements.
-				require.Equal(t, tokenizer.NEWLINE, p.stream.PeekTokenAt(0).Type, "expected next token to be NEWLINE after recovery")
+				require.Equal(t, tokenizer.NEWLINE, p.stream.PeekAt(0).Type, "expected next token to be NEWLINE after recovery")
 
 				// Consume newline and verify the subsequent statement parses cleanly
 				p.stream.Emit()
-				nextTok := p.stream.PeekTokenAt(0)
+				nextTok := p.stream.PeekAt(0)
 				require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
 				nextEnt, err := p.parseEntity()
 				require.NoError(t, err)
@@ -904,8 +904,11 @@ func TestEntityMemberLineBoundaries(t *testing.T) {
 }
 
 func TestInlineMemberRejectsClosingBrace(t *testing.T) {
-	_, err := NewParser(dialect.LaxDialect{}).Parse("@startuml\npackage Foo { User : +id int }\n@enduml")
+	diagram, err := NewParser(dialect.LaxDialect{}).Parse("@startuml\npackage Foo {\nUser : +id int }\nclass Next\n@enduml")
 	require.ErrorContains(t, err, "closing brace must start a new line")
+	require.Len(t, diagram.Diagnostics, 1)
+	require.Len(t, diagram.Statements, 4)
+	require.Equal(t, "Next", diagram.Statements[2].(*ast.Entity).Identifier.EntityName())
 }
 
 func TestInlineMemberMetadata(t *testing.T) {
@@ -1060,7 +1063,7 @@ func TestParseInlineMember_Recovery(t *testing.T) {
 		require.Len(t, p.ast.Diagnostics, 1)
 
 		// The stream should now be positioned at the newline separating statements.
-		require.Equal(t, tokenizer.NEWLINE, p.stream.PeekTokenAt(0).Type, "expected next token to be NEWLINE after recovery")
+		require.Equal(t, tokenizer.NEWLINE, p.stream.PeekAt(0).Type, "expected next token to be NEWLINE after recovery")
 
 		// Consume newline and verify the subsequent statement parses cleanly
 		p.stream.Emit()
@@ -1124,11 +1127,11 @@ func TestParseInlineMember_Recovery(t *testing.T) {
 		require.Len(t, p.ast.Diagnostics, 1)
 
 		// The stream should now be positioned at the newline separating statements.
-		require.Equal(t, tokenizer.NEWLINE, p.stream.PeekTokenAt(0).Type, "expected next token to be NEWLINE after recovery")
+		require.Equal(t, tokenizer.NEWLINE, p.stream.PeekAt(0).Type, "expected next token to be NEWLINE after recovery")
 
 		// Consume newline and verify the subsequent statement parses cleanly
 		p.stream.Emit()
-		nextTok := p.stream.PeekTokenAt(0)
+		nextTok := p.stream.PeekAt(0)
 		require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
 		nextEnt, err := p.parseEntity()
 		require.NoError(t, err)
@@ -1151,11 +1154,11 @@ func TestParseInlineMember_Recovery(t *testing.T) {
 		require.Len(t, p.ast.Diagnostics, 1)
 
 		// The stream should now be positioned at the newline separating statements.
-		require.Equal(t, tokenizer.NEWLINE, p.stream.PeekTokenAt(0).Type, "expected next token to be NEWLINE after recovery")
+		require.Equal(t, tokenizer.NEWLINE, p.stream.PeekAt(0).Type, "expected next token to be NEWLINE after recovery")
 
 		// Consume newline and verify the subsequent statement parses cleanly
 		p.stream.Emit()
-		nextTok := p.stream.PeekTokenAt(0)
+		nextTok := p.stream.PeekAt(0)
 		require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
 		nextEnt, err := p.parseEntity()
 		require.NoError(t, err)

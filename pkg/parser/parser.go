@@ -115,7 +115,7 @@ func (p *Parser) Parse(input string) (*ast.Diagram, error) {
 			break
 		}
 
-		mark := p.mark(p.stream.PeekTokenAt(0))
+		mark := p.mark(p.stream.PeekAt(0))
 		leading := p.dumpTrivia()
 		stmt, err := p.parseDiagramStatement()
 		span := p.span(mark)
@@ -165,13 +165,13 @@ func isEntityKeyword(kw keyword.KeywordKind) bool {
 }
 
 func (p *Parser) parseCommonPrefix() (ast.Statement, error) {
-	tok := p.stream.PeekTokenAt(0)
+	tok := p.stream.PeekAt(0)
 	if tok.Type == tokenizer.EXCLAMATION {
 		l := p.readLine()
 		return parseDirectiveL(&l)
 	}
 	if mapTokenToVisibility(tok.Type) != ast.VisibilityUnknown {
-		next := p.stream.PeekTokenAt(1)
+		next := p.stream.PeekAt(1)
 		if next.Type == tokenizer.IDENTIFIER && isEntityKeyword(keyword.Classify(next.Literal)) {
 			return p.parseEntity()
 		}
@@ -194,13 +194,13 @@ func (p *Parser) parseDiagramStatement() (ast.Statement, error) {
 	if stmt, err := p.parseCommonPrefix(); err != nil || stmt != nil {
 		return stmt, err
 	}
-	kw := keyword.Classify(p.stream.PeekTokenAt(0).Literal)
+	kw := keyword.Classify(p.stream.PeekAt(0).Literal)
 	switch kw {
 	case keyword.Hide, keyword.Show, keyword.Remove, keyword.Restore:
 		l := p.readLine()
 		return parseVisibilityCommand(&l)
 	case keyword.Direction:
-		if p.stream.PeekTokenAt(1).Literal == "to" {
+		if p.stream.PeekAt(1).Literal == "to" {
 			l := p.readLine()
 			return parseDiagDirection(&l)
 		}
@@ -237,8 +237,8 @@ func (p *Parser) parseContainerStatement() (ast.Statement, error) {
 	if stmt, err := p.parseCommonPrefix(); err != nil || stmt != nil {
 		return stmt, err
 	}
-	kw := keyword.Classify(p.stream.PeekTokenAt(0).Literal)
-	if kw == keyword.Skinparam && p.stream.PeekTokenAt(1).Type == tokenizer.LBRACE {
+	kw := keyword.Classify(p.stream.PeekAt(0).Literal)
+	if kw == keyword.Skinparam && p.stream.PeekAt(1).Type == tokenizer.LBRACE {
 		return p.parseSkinparamRoot()
 	}
 	return p.parseCommonKeyword(kw)

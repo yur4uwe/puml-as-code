@@ -19,7 +19,7 @@ func (p *Parser) parseNoteStyle(n *ast.Note) (*ast.NoteStyle, error) {
 		Span: firstHash.Span,
 	}
 
-	expr, err := p.parseColorExpr()
+	expr, err := parseColorExpr(p.stream)
 	noteStyle.Span = p.span(mark)
 	if err != nil {
 		return nil, err
@@ -34,7 +34,7 @@ func (p *Parser) parseNote() (stmt ast.Statement, err error) {
 	p.stream.Emit() // note
 	note := &ast.Note{}
 
-	tok := p.stream.PeekTokenAt(0)
+	tok := p.stream.PeekAt(0)
 	switch tok.Type {
 	case tokenizer.STRING:
 		if err := p.parseInlineIdentNote(note); err != nil {
@@ -75,10 +75,10 @@ func (p *Parser) parseDirectedNote(note *ast.Note) error {
 	note.Direction = mapTokenToDirection(dirTok)
 	if relativeTok, ok := p.stream.TryConsumeKW(keyword.Position); ok {
 		if !p.stream.AssertAnyType(tokenizer.IDENTIFIER, tokenizer.STRING) {
-			tok := p.stream.PeekTokenAt(0)
+			tok := p.stream.PeekAt(0)
 			return NewParserError(tok, "Expected identifier for target")
 		}
-		target, err := p.parseTargetRef()
+		target, err := parseTargetRef(p.stream, p.separator)
 		if err != nil {
 			return err
 		}
@@ -115,7 +115,7 @@ func (p *Parser) parseInlineIdentNote(note *ast.Note) error {
 		return NewParserError(aliasTok, "expected alias keyword after note text")
 	}
 	if !p.stream.AssertType(tokenizer.IDENTIFIER) {
-		tok := p.stream.PeekTokenAt(0)
+		tok := p.stream.PeekAt(0)
 		return NewParserError(tok, "Expected identifier after alias keyword")
 	}
 	note.Identifier = parseQualifiedName(p.stream, p.separator)
@@ -125,7 +125,7 @@ func (p *Parser) parseInlineIdentNote(note *ast.Note) error {
 	}
 	note.Style = style
 	if !p.stream.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF) {
-		nextTok := p.stream.PeekTokenAt(0)
+		nextTok := p.stream.PeekAt(0)
 		return NewParserError(nextTok, "Unexpected tokens after inline alias note")
 	}
 	return nil
@@ -135,7 +135,7 @@ func (p *Parser) parseMultilineAliasNote(note *ast.Note) error {
 	p.stream.Emit() // as
 	note.Kind = ast.NoteAlias
 	if !p.stream.AssertType(tokenizer.IDENTIFIER) {
-		tok := p.stream.PeekTokenAt(0)
+		tok := p.stream.PeekAt(0)
 		return NewParserError(tok, "Expected identifier after alias keyword")
 	}
 	note.Identifier = parseQualifiedName(p.stream, p.separator)
@@ -145,7 +145,7 @@ func (p *Parser) parseMultilineAliasNote(note *ast.Note) error {
 	}
 	note.Style = style
 	if !p.stream.AssertType(tokenizer.NEWLINE) {
-		return NewParserError(p.stream.PeekTokenAt(0), "Expected newline after alias keyword")
+		return NewParserError(p.stream.PeekAt(0), "Expected newline after alias keyword")
 	}
 	return nil
 }
@@ -159,7 +159,7 @@ func (p *Parser) parseLinkNote(note *ast.Note) error {
 	if !ok || linkTok.Literal != "link" {
 		errTok := linkTok
 		if !ok {
-			errTok = p.stream.PeekTokenAt(0)
+			errTok = p.stream.PeekAt(0)
 		}
 		return NewParserError(errTok, "Expected 'link' after 'note on'")
 	}
@@ -174,7 +174,7 @@ func (p *Parser) parseLinkNote(note *ast.Note) error {
 }
 
 func (p *Parser) parseNoteBody(note *ast.Note) error {
-	tok := p.stream.PeekTokenAt(0)
+	tok := p.stream.PeekAt(0)
 	switch tok.Type {
 	case tokenizer.COLON:
 		p.stream.Emit()

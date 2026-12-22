@@ -446,24 +446,25 @@
           }
         }
       },
-      "TypeRHS": "association",
       "MultLHS": null,
       "MultRHS": null,
-      "ArrowSpan": {
-        "Start": {
-          "Line": 15,
-          "Col": 16,
-          "Offset": 195
+      "Arrow": {
+        "Span": {
+          "Start": {
+            "Line": 15,
+            "Col": 16,
+            "Offset": 195
+          },
+          "End": {
+            "Line": 15,
+            "Col": 18,
+            "Offset": 197
+          }
         },
-        "End": {
-          "Line": 15,
-          "Col": 18,
-          "Offset": 197
-        }
+        "Body": 45,
+        "BodyCount": 1,
+        "Right": 62
       },
-      "Body": 45,
-      "BodyCount": 1,
-      "RArrow": 62,
       "Label": "connects",
       "NodeSpan": {
         "Start": {
@@ -611,24 +612,25 @@
           }
         }
       },
-      "TypeRHS": "association",
       "MultLHS": null,
       "MultRHS": null,
-      "ArrowSpan": {
-        "Start": {
-          "Line": 16,
-          "Col": 25,
-          "Offset": 250
+      "Arrow": {
+        "Span": {
+          "Start": {
+            "Line": 16,
+            "Col": 25,
+            "Offset": 250
+          },
+          "End": {
+            "Line": 16,
+            "Col": 27,
+            "Offset": 252
+          }
         },
-        "End": {
-          "Line": 16,
-          "Col": 27,
-          "Offset": 252
-        }
+        "Body": 45,
+        "BodyCount": 1,
+        "Right": 62
       },
-      "Body": 45,
-      "BodyCount": 1,
-      "RArrow": 62,
       "Label": "maps",
       "NodeSpan": {
         "Start": {
@@ -776,24 +778,25 @@
           }
         }
       },
-      "TypeRHS": "association",
       "MultLHS": null,
       "MultRHS": null,
-      "ArrowSpan": {
-        "Start": {
-          "Line": 17,
-          "Col": 20,
-          "Offset": 302
+      "Arrow": {
+        "Span": {
+          "Start": {
+            "Line": 17,
+            "Col": 20,
+            "Offset": 302
+          },
+          "End": {
+            "Line": 17,
+            "Col": 22,
+            "Offset": 304
+          }
         },
-        "End": {
-          "Line": 17,
-          "Col": 22,
-          "Offset": 304
-        }
+        "Body": 45,
+        "BodyCount": 1,
+        "Right": 62
       },
-      "Body": 45,
-      "BodyCount": 1,
-      "RArrow": 62,
       "Label": "invokes",
       "NodeSpan": {
         "Start": {

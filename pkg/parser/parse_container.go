@@ -15,7 +15,7 @@ func (p *Parser) parseContainerStyle() (*ast.ContainerStyle, tokenizer.SourceSpa
 	p.stream.Emit() // #
 	cntStyle := &ast.ContainerStyle{}
 
-	tokenAfterHash := p.stream.PeekTokenAt(0)
+	tokenAfterHash := p.stream.PeekAt(0)
 	if tokenAfterHash.Type != tokenizer.IDENTIFIER && tokenAfterHash.Type != tokenizer.NUMBER {
 		return cntStyle, tokenAfterHash.Span, fmt.Errorf("unexpected token in style declaration: %s(%s)", tokenAfterHash.Type, tokenAfterHash.Literal)
 	}
@@ -24,7 +24,7 @@ func (p *Parser) parseContainerStyle() (*ast.ContainerStyle, tokenizer.SourceSpa
 	switch tokenAfterHash.Literal {
 	case "back", "line", "text":
 	default:
-		bg, err := p.parseColorExpr()
+		bg, err := parseColorExpr(p.stream)
 		if err != nil {
 			return cntStyle, p.stream.LastSemanticToken().Span, err
 		}
@@ -72,11 +72,11 @@ func (p *Parser) parseContainerStyle() (*ast.ContainerStyle, tokenizer.SourceSpa
 		}
 
 		if _, ok := p.stream.TryConsumeType(tokenizer.COLON); !ok {
-			peekTok := p.stream.PeekTokenAt(0)
+			peekTok := p.stream.PeekAt(0)
 			return cntStyle, peekTok.Span, errors.New("missing colon after specified color target")
 		}
 
-		expr, err := p.parseColorExpr()
+		expr, err := parseColorExpr(p.stream)
 		if err != nil {
 			return cntStyle, p.stream.LastSemanticToken().Span, err
 		}
@@ -127,12 +127,15 @@ func (p *Parser) parseContainer() (*ast.Container, error) {
 
 	p.stream.EmitCommentToks()
 	container.TrailingTrivia = p.dumpTrivia()
+	if !p.atStatementEnd() {
+		p.recordError(p.stream.PeekAt(0), container, "container statements must start on a new line")
+	}
 
 	unclosedBlockErr := ast.NewUnclosedBlockError(tok.Literal, "}")
 
 	for {
 		p.skipBlankLines()
-		tok := p.stream.PeekTokenAt(0)
+		tok := p.stream.PeekAt(0)
 		if tok.Type == tokenizer.EOF || p.isEndMarker() {
 			p.ast.RecordError(unclosedBlockErr, lbraceTok.Span, container)
 			break
@@ -152,6 +155,17 @@ func (p *Parser) parseContainer() (*ast.Container, error) {
 		p.stream.EmitCommentToks()
 		stmt.SetMetadata(span, leading, p.dumpTrivia())
 		container.Statements = append(container.Statements, stmt)
+		// A detached statement may already have consumed the misplaced closer.
+		if last := p.stream.LastSemanticToken(); last.Type == tokenizer.RBRACE {
+			inline, ok := stmt.(*ast.InlineMember)
+			if err != nil || (ok && inline.Member == nil) {
+				container.RBrace = last.Span.Start
+				return container, nil
+			}
+		}
+		if p.stream.AssertType(tokenizer.RBRACE) {
+			p.recordError(p.stream.PeekAt(0), container, "closing brace must start a new line")
+		}
 	}
 
 	if rbraceTok, ok := p.stream.TryConsumeType(tokenizer.RBRACE); ok {
@@ -195,7 +209,7 @@ func (p *Parser) parseContainerHeader(cntr *ast.Container) (error, tokenizer.Sou
 	}
 
 	if p.stream.AssertType(tokenizer.HASH) {
-		mark := p.mark(p.stream.PeekTokenAt(0))
+		mark := p.mark(p.stream.PeekAt(0))
 		style, errSpan, err := p.parseContainerStyle()
 		if err != nil {
 			return err, errSpan
@@ -205,7 +219,7 @@ func (p *Parser) parseContainerHeader(cntr *ast.Container) (error, tokenizer.Sou
 	}
 
 	if !p.stream.AssertAnyType(tokenizer.LBRACE, tokenizer.NEWLINE, tokenizer.EOF) && !p.isEndMarker() {
-		nextTok := p.stream.PeekTokenAt(0)
+		nextTok := p.stream.PeekAt(0)
 		return NewParserError(nextTok, "unexpected token after container declaration"), nextTok.Span
 	}
 
@@ -219,7 +233,7 @@ func (p *Parser) parseContainerHeader(cntr *ast.Container) (error, tokenizer.Sou
 // - Identifier (TargetRef)
 // - error
 func (p *Parser) parseContainerIdentAndAlias() (ast.Ident, ast.TargetRef, error) {
-	firstTok := p.stream.PeekTokenAt(0)
+	firstTok := p.stream.PeekAt(0)
 	var (
 		lhsIdent    ast.Ident
 		lhsTarget   ast.TargetRef
@@ -231,7 +245,7 @@ func (p *Parser) parseContainerIdentAndAlias() (ast.Ident, ast.TargetRef, error)
 	case tokenizer.STRING:
 		lhsIdent = ast.IdentFromToken(p.stream.Emit())
 	case tokenizer.IDENTIFIER:
-		lhsTarget, err = p.parseTargetRef()
+		lhsTarget, err = parseTargetRef(p.stream, p.separator)
 		if err != nil {
 			return ast.Ident{}, ast.TargetRef{}, err
 		}
@@ -250,7 +264,7 @@ func (p *Parser) parseContainerIdentAndAlias() (ast.Ident, ast.TargetRef, error)
 		return ast.Ident{}, ast.TargetRef{Name: lhsIdent}, nil
 	}
 
-	secondTok := p.stream.PeekTokenAt(0)
+	secondTok := p.stream.PeekAt(0)
 	var (
 		rhsIdent    ast.Ident
 		rhsTarget   ast.TargetRef
@@ -261,7 +275,7 @@ func (p *Parser) parseContainerIdentAndAlias() (ast.Ident, ast.TargetRef, error)
 	case tokenizer.STRING:
 		rhsIdent = ast.IdentFromToken(p.stream.Emit())
 	case tokenizer.IDENTIFIER:
-		rhsTarget, err = p.parseTargetRef()
+		rhsTarget, err = parseTargetRef(p.stream, p.separator)
 		if err != nil {
 			return ast.Ident{}, ast.TargetRef{}, err
 		}

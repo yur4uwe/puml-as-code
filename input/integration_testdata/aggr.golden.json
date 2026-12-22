@@ -215,7 +215,6 @@
           }
         }
       },
-      "TypeLHS": "aggregation",
       "MultLHS": {
         "Raw": "1",
         "Min": "1",
@@ -226,21 +225,23 @@
         "Min": "0",
         "Max": "*"
       },
-      "ArrowSpan": {
-        "Start": {
-          "Line": 9,
-          "Col": 9,
-          "Offset": 94
+      "Arrow": {
+        "Span": {
+          "Start": {
+            "Line": 9,
+            "Col": 9,
+            "Offset": 94
+          },
+          "End": {
+            "Line": 9,
+            "Col": 12,
+            "Offset": 97
+          }
         },
-        "End": {
-          "Line": 9,
-          "Col": 12,
-          "Offset": 97
-        }
+        "Body": 45,
+        "BodyCount": 2,
+        "Left": 111
       },
-      "Body": 45,
-      "BodyCount": 2,
-      "LArrow": 111,
       "Label": "has players",
       "NodeSpan": {
         "Start": {
