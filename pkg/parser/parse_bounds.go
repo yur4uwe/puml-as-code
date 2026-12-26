@@ -21,10 +21,6 @@ func (p *Parser) isStartMarker() bool {
 	return strings.HasPrefix(tok.Literal, "start")
 }
 
-func (p *Parser) isEndMarker() bool {
-	return isEndMarker(p.stream)
-}
-
 func isEndMarker(ts *stream.TokenStream) bool {
 	if !ts.AssertType(tokenizer.AT) {
 		return false

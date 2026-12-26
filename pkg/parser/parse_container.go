@@ -136,7 +136,7 @@ func (p *Parser) parseContainer() (*ast.Container, error) {
 	for {
 		p.skipBlankLines()
 		tok := p.stream.PeekAt(0)
-		if tok.Type == tokenizer.EOF || p.isEndMarker() {
+		if tok.Type == tokenizer.EOF || isEndMarker(p.stream) {
 			p.ast.RecordError(unclosedBlockErr, lbraceTok.Span, container)
 			break
 		}
@@ -221,7 +221,7 @@ func (p *Parser) parseContainerHeader(cntr *ast.Container) (error, tokenizer.Sou
 		cntr.Style = style
 	}
 
-	if !p.stream.AssertAnyType(tokenizer.LBRACE, tokenizer.NEWLINE, tokenizer.EOF) && !p.isEndMarker() {
+	if !p.stream.AssertAnyType(tokenizer.LBRACE, tokenizer.NEWLINE, tokenizer.EOF) && !isEndMarker(p.stream) {
 		nextTok := p.stream.PeekAt(0)
 		return NewParserError(nextTok, "unexpected token after container declaration"), nextTok.Span
 	}

@@ -262,7 +262,7 @@ func (p *Parser) parseEntity() (*ast.Entity, error) {
 	for {
 		p.skipBlankLines()
 
-		if p.stream.AssertType(tokenizer.EOF) || p.isEndMarker() {
+		if p.stream.AssertType(tokenizer.EOF) || isEndMarker(p.stream) {
 			// place unclosed block diagnostic on the opener of the block
 			p.ast.RecordError(unclosedBlockErr, lbraceTok.Span, ent)
 			if first := firstTrailingBadMember(ent.Members); first != nil {

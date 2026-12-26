@@ -20,7 +20,7 @@ func (p *Parser) recoverTrailingTokens(statements *[]ast.Statement) {
 }
 
 func (p *Parser) atStatementEnd() bool {
-	return p.stream.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF, tokenizer.RBRACE) || p.isEndMarker()
+	return p.stream.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF, tokenizer.RBRACE) || isEndMarker(p.stream)
 }
 
 func (p *Parser) syncToLineOrBlockEnd() {
@@ -35,7 +35,7 @@ func (p *Parser) syncToBlockStart() []tokenizer.Token {
 		tokenizer.NEWLINE,
 		tokenizer.EOF,
 		tokenizer.LBRACE,
-	) && !p.isEndMarker() {
+	) && !isEndMarker(p.stream) {
 		consumed = append(consumed, p.stream.Emit())
 	}
 	return consumed
@@ -46,7 +46,7 @@ func (p *Parser) syncToNoteBody() []tokenizer.Token {
 	for !p.stream.AssertAnyType(
 		tokenizer.NEWLINE,
 		tokenizer.EOF,
-	) && !p.isEndMarker() {
+	) && !isEndMarker(p.stream) {
 		if p.stream.AssertType(tokenizer.COLON) && p.stream.PeekAt(1).Type != tokenizer.COLON {
 			break
 		}

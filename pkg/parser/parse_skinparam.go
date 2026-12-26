@@ -139,7 +139,7 @@ func (p *Parser) parseSkinparamBlockMembers(block *ast.SkinparamBlock) {
 	unclosedErr := ast.NewUnclosedBlockError("skinparam", "}")
 
 	for {
-		if p.isEndMarker() || p.stream.AssertType(tokenizer.EOF) {
+		if isEndMarker(p.stream) || p.stream.AssertType(tokenizer.EOF) {
 			p.ast.RecordError(unclosedErr, lbraceSpan, block)
 			break
 		}

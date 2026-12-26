@@ -186,7 +186,7 @@ func (p *Parser) parseCommonPrefix() (ast.Statement, error) {
 }
 
 func (p *Parser) parseDiagramStatement() (ast.Statement, error) {
-	if !p.IsBoundless && p.isEndMarker() {
+	if !p.IsBoundless && isEndMarker(p.stream) {
 		l := p.readLine()
 		return readEndBounds(&l)
 	}
