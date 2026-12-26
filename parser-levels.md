@@ -7,11 +7,13 @@ Parse
 ├── readStartBound (Line)
 └── parseDiagramStatement
     ├── readEndBounds (Line)
-    ├── parseStyleBlock (Line)
-    │   ├── parseDirectiveL (see below)
-    │   └── parseStyleRule (Line)
+    ├── parseStyleBlock
+    │   └── parseStyleStatement
     │       ├── parseDirectiveL (see below)
-    │       └── parseStyleRule (recursive)
+    │       ├── parseStyleRule
+    │       │   ├── parseStyleSelectors
+    │       │   └── parseStyleStatement (recursive)
+    │       └── parseStyleDeclaration
     ├── parseCommonPrefix
     │   ├── parseDirectiveL (Line)
     │   │   └── parseIncludeDirectiveL (Line)

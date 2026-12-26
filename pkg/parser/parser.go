@@ -191,8 +191,11 @@ func (p *Parser) parseDiagramStatement() (ast.Statement, error) {
 		return readEndBounds(&l)
 	}
 	if p.stream.AssertSeq([]tokenizer.Token{unamb(tokenizer.LANGLE), ident("style"), unamb(tokenizer.RANGLE)}) {
-		l := p.readLine()
-		return p.parseStyleBlock(&l, p)
+		block, err := parseStyleBlock(p.stream, &p.ast.Diagnostics)
+		if err != nil {
+			return nil, err
+		}
+		return block, nil
 	}
 	if stmt, err := p.parseCommonPrefix(); err != nil || stmt != nil {
 		return stmt, err

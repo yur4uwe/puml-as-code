@@ -22,10 +22,14 @@ func (p *Parser) isStartMarker() bool {
 }
 
 func isEndMarker(ts *stream.TokenStream) bool {
-	if !ts.AssertType(tokenizer.AT) {
+	return isEndMarkerAt(ts, 0)
+}
+
+func isEndMarkerAt(ts *stream.TokenStream, i int) bool {
+	if ts.PeekAt(i).Type != tokenizer.AT {
 		return false
 	}
-	tok := ts.PeekAt(1)
+	tok := ts.PeekAt(i + 1)
 	if tok.Type != tokenizer.IDENTIFIER {
 		return false
 	}

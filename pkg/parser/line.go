@@ -10,17 +10,6 @@ import (
 	"yur4uwe/pac/pkg/tokenizer/keyword"
 )
 
-type LineFeed interface {
-	EmitNonEmptyLine() Line
-	// PeekNonEmptyLine added to defensively check for unexpected closing markers
-	// without consuming them so that upstream can check them
-	PeekNonEmptyLine() Line
-	// LastEmittedLineEnd added to track full span of the statement on error (and happy) paths
-	// This was neccessary because downstream callers can emit arbitrary amount of lines
-	// before control flow is returned
-	LastEmittedLineEnd() tokenizer.Pos
-}
-
 type Line struct {
 	Span       tokenizer.SourceSpan
 	actualLine string
@@ -66,15 +55,15 @@ func (p *Parser) readLine() Line {
 		pos := p.stream.PeekAt(0).Span.Start
 		return Line{Span: tokenizer.SourceSpan{Start: pos, End: pos}}
 	}
-	return p.lineFromTokens(toks)
+	return lineFromTokens(p.stream, toks)
 }
 
-func (p *Parser) lineFromTokens(toks []tokenizer.Token) Line {
+func lineFromTokens(ts *stream.TokenStream, toks []tokenizer.Token) Line {
 	span, _ := tokenizer.TokenSliceSpan(toks)
 	return Line{
 		Tokens:     toks,
 		Span:       span,
-		actualLine: p.stream.SliceInput(span.Start.Offset, span.End.Offset),
+		actualLine: ts.SliceInput(span.Start.Offset, span.End.Offset),
 	}
 }
 
@@ -91,11 +80,7 @@ func (p *Parser) PeekNonEmptyLine() Line {
 		}
 		toks = append(toks, tok)
 	}
-	return p.lineFromTokens(toks)
-}
-
-func (p *Parser) LastEmittedLineEnd() tokenizer.Pos {
-	return p.stream.LastSemanticToken().EndPos()
+	return lineFromTokens(p.stream, toks)
 }
 
 func (l *Line) IsEmpty() bool {
@@ -253,13 +238,4 @@ func (l *Line) StringifyRemaining() string {
 func (l *Line) IsDiagramStart() bool {
 	return l.AssertTypeSeq(tokenizer.AT, tokenizer.IDENTIFIER) &&
 		strings.HasPrefix(l.PeekAt(1).Literal, "start")
-}
-
-func (l *Line) IsDiagramEnd() bool {
-	return l.AssertTypeSeq(tokenizer.AT, tokenizer.IDENTIFIER) &&
-		strings.HasPrefix(l.PeekAt(1).Literal, "end")
-}
-
-func (l *Line) IsStyleTagEnd() bool {
-	return l.AssertTypeSeq(tokenizer.LANGLE, tokenizer.SLASH, tokenizer.IDENTIFIER, tokenizer.RANGLE) && l.PeekAt(2).Literal == "style"
 }

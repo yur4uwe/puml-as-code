@@ -4,158 +4,173 @@ import (
 	"strings"
 
 	"yur4uwe/pac/pkg/parser/ast"
+	"yur4uwe/pac/pkg/stream"
 	"yur4uwe/pac/pkg/tokenizer"
 )
 
-func (p *Parser) parseStyleBlock(line *Line, feed LineFeed) (*ast.StyleBlock, error) {
-	langle := line.Emit() // get the '<'
-	line.Emit()           // consume 'style'
-	rangle := line.Emit() // consume '>'
-	blockMarkerSpan := tokenizer.SpanEnclosing(langle, rangle)
+func isStyleTagEnd(ts *stream.TokenStream) bool {
+	return isStyleTagEndAt(ts, 0)
+}
 
-	unclBlkErr := ast.NewUnclosedBlockError("<style>", "</style>")
+func isStyleTagEndAt(ts *stream.TokenStream, i int) bool {
+	return ts.PeekAt(i).Type == tokenizer.LANGLE && ts.PeekAt(i+1).Type == tokenizer.SLASH &&
+		ts.PeekAt(i+2).Type == tokenizer.IDENTIFIER && ts.PeekAt(i+2).Literal == "style" &&
+		ts.PeekAt(i+3).Type == tokenizer.RANGLE
+}
 
-	styleBlock := &ast.StyleBlock{
-		RAngle: rangle.Span.Start,
-	}
-
-	l := *line
+func parseStyleBlock(ts *stream.TokenStream, diagnostics *ast.DiagnosticList) (*ast.StyleBlock, error) {
+	// The dispatcher matched <style> without consuming it.
+	open := ts.Emit()
+	ts.Emit()
+	rangle := ts.Emit()
+	block := &ast.StyleBlock{RAngle: rangle.Span.Start}
 	for {
-		if l.Remaining() > 0 {
-			if l.IsStyleTagEnd() {
-				styleBlock.LAngle = l.Emit().Span.Start
-				break
-			}
-
-			start := l.Peek().Span.Start
-			var stmnt ast.Statement
-			var err error
-			switch {
-			case l.AssertType(tokenizer.EXCLAMATION):
-				stmnt, err = parseDirectiveL(&l)
-			case l.PeekAt(l.Remaining()-1).Type == tokenizer.LBRACE:
-				stmnt, err = p.parseStyleRule(&l, feed)
-			default:
-				err = NewParserError(l.Peek(), "undefined declaration")
-			}
-			span := tokenizer.SourceSpan{Start: start, End: feed.LastEmittedLineEnd()}
-			if err != nil {
-				stmnt = &ast.BadStatement{
-					Diagnostic: p.ast.RecordError(err, span, stmnt),
-				}
-			}
-			stmnt.SetMetadata(span, l.Leading, l.Trailing)
-			styleBlock.Statements = append(styleBlock.Statements, stmnt)
+		switch {
+		case ts.AssertAnyType(tokenizer.NEWLINE, tokenizer.SEMICOLON):
+			ts.Emit()
+		case isStyleTagEnd(ts):
+			block.LAngle = ts.Emit().Span.Start
+			ts.Emit()
+			ts.Emit()
+			ts.Emit()
+			return block, nil
+		case ts.AssertType(tokenizer.EOF) || isEndMarker(ts):
+			return nil, ParserError{Err: ast.NewUnclosedBlockError("<style>", "</style>"), Span: tokenizer.SpanEnclosing(open, rangle)}
+		default:
+			block.Statements = append(block.Statements, parseStyleStatement(ts, diagnostics, false))
 		}
-
-		if next := feed.PeekNonEmptyLine(); next.IsDiagramEnd() || next.IsEmpty() {
-			falseToken := tokenizer.Token{
-				Type:    tokenizer.IDENTIFIER,
-				Literal: "<style>",
-				Span:    blockMarkerSpan,
-			}
-			return nil, WrapParserError(falseToken, unclBlkErr)
-		}
-		l = feed.EmitNonEmptyLine()
 	}
-
-	return styleBlock, nil
 }
 
-func parseStyleSelectors(l *Line) ([]string, error) {
-	toks := l.ConsumeUntilType(tokenizer.LBRACE)
-	if len(toks) == 0 {
-		return nil, NewParserError(l.Peek(), "empty selector in style rule")
-	}
-	selectors := []string{}
-
-	var selectorBuilder strings.Builder
-	for _, t := range toks {
-		if t.Type == tokenizer.COMMA {
-			if selectorBuilder.Len() == 0 {
-				return nil, NewParserError(t, "empty selector in style rule")
-			}
-			selectors = append(selectors, selectorBuilder.String())
-			selectorBuilder.Reset()
-		} else {
-			selectorBuilder.WriteString(t.Literal)
-		}
-	}
-
-	lastTok := toks[len(toks)-1]
-	if selectorBuilder.Len() == 0 {
-		return nil, NewParserError(lastTok, "empty selector in style rule")
-	}
-	selectors = append(selectors, selectorBuilder.String())
-	selectorBuilder.Reset()
-	return selectors, nil
-}
-
-// parseStyleRule expects valid rule to parse validated by caller
-func (p *Parser) parseStyleRule(currL *Line, feed LineFeed) (*ast.StyleRule, error) {
-	currentRule := &ast.StyleRule{}
-
-	sel, err := parseStyleSelectors(currL)
+func parseStyleRule(ts *stream.TokenStream, diagnostics *ast.DiagnosticList) (*ast.StyleRule, error) {
+	selectors, err := parseStyleSelectors(ts)
 	if err != nil {
 		return nil, err
 	}
-
-	currentRule.Selectors = sel
-
-	lbraceTok := currL.Emit()
-	currentRule.LBrace = lbraceTok.Span.Start
-
-	unclosedBlockErr := ast.NewUnclosedBlockError("style rule", "}")
-
-statementLoop:
+	rule := &ast.StyleRule{Selectors: selectors, LBrace: ts.Emit().Span.Start}
+	ts.EmitCommentToks()
+	rule.TrailingTrivia = dumpTrivia(ts)
 	for {
-		peekL := feed.PeekNonEmptyLine()
-		if peekL.IsStyleTagEnd() || peekL.IsDiagramEnd() || peekL.IsEmpty() {
-			return nil, unclosedBlockErr
-		}
-
-		l := feed.EmitNonEmptyLine()
-
-		var stmnt ast.Statement
-		var err error
 		switch {
-		case l.AssertType(tokenizer.RBRACE):
-			rbraceTok := l.Emit()
-			currentRule.RBrace = rbraceTok.Span.Start
-			break statementLoop
-		case l.AssertType(tokenizer.EXCLAMATION):
-			stmnt, err = parseDirectiveL(&l)
-		case l.PeekAt(l.Remaining()-1).Type == tokenizer.LBRACE:
-			stmnt, err = p.parseStyleRule(&l, feed)
-		case l.AssertType(tokenizer.IDENTIFIER):
-			// By elimination: it is a style declaration
-			propertyNameTok := l.Emit()
-			l.TryConsumeType(tokenizer.COLON)
-
-			toks := l.ConsumeUntilType(tokenizer.SEMICOLON)
-			if len(toks) == 0 {
-				err = NewParserError(l.Peek(), "expected value after style declaration")
-				break
-			}
-
-			val := l.SliceInputEnclosingTokens(toks...)
-			l.TryConsumeType(tokenizer.SEMICOLON)
-			stmnt = &ast.StyleDeclaration{
-				Property: propertyNameTok.Literal,
-				Value:    val,
-			}
+		case ts.AssertAnyType(tokenizer.NEWLINE, tokenizer.SEMICOLON):
+			ts.Emit()
+		case ts.AssertType(tokenizer.RBRACE):
+			rule.RBrace = ts.Emit().Span.Start
+			return rule, nil
+		case ts.AssertType(tokenizer.EOF) || isEndMarker(ts) || isStyleTagEnd(ts):
+			return nil, ast.NewUnclosedBlockError("style rule", "}")
 		default:
-			err = NewParserError(l.Peek(), "expected style property name or rule selector")
+			rule.Statements = append(rule.Statements, parseStyleStatement(ts, diagnostics, true))
 		}
-		span := tokenizer.SourceSpan{Start: l.Span.Start, End: feed.LastEmittedLineEnd()}
-		if err != nil {
-			stmnt = &ast.BadStatement{
-				Diagnostic: p.ast.RecordError(err, span, stmnt),
-			}
-		}
-		stmnt.SetMetadata(span, l.Leading, l.Trailing)
-		currentRule.Statements = append(currentRule.Statements, stmnt)
 	}
+}
 
-	return currentRule, nil
+func parseStyleStatement(ts *stream.TokenStream, diagnostics *ast.DiagnosticList, inRule bool) ast.Statement {
+	start := ts.PeekAt(0)
+	leading := dumpTrivia(ts)
+	var stmt ast.Statement
+	var err error
+	switch {
+	case start.Type == tokenizer.EXCLAMATION:
+		var toks []tokenizer.Token
+		for !atStyleStatementEnd(ts) {
+			toks = append(toks, ts.Emit())
+		}
+		line := lineFromTokens(ts, toks)
+		stmt, err = parseDirectiveL(&line)
+	case isStyleRule(ts):
+		stmt, err = parseStyleRule(ts, diagnostics)
+	case !inRule:
+		err = NewParserError(ts.Emit(), "undefined declaration")
+	case start.Type == tokenizer.IDENTIFIER:
+		stmt, err = parseStyleDeclaration(ts)
+	default:
+		err = NewParserError(ts.Emit(), "expected style property name or rule selector")
+	}
+	if err != nil {
+		for !atStyleStatementEnd(ts) {
+			ts.Emit()
+		}
+		ts.TryConsumeType(tokenizer.SEMICOLON)
+	}
+	span := tokenizer.SpanEnclosing(start, ts.LastSemanticToken())
+	if err != nil {
+		bad := &ast.BadStatement{}
+		bad.Diagnostic = diagnostics.RecordError(err, span, bad)
+		stmt = bad
+	}
+	ts.EmitCommentToks()
+	stmt.SetMetadata(span, leading, dumpTrivia(ts))
+	return stmt
+}
+
+func atStyleStatementEnd(ts *stream.TokenStream) bool {
+	return isStyleBoundary(ts, ts.PeekAt(0).Type, 0)
+}
+
+func isStyleBoundary(ts *stream.TokenStream, typ tokenizer.TokenType, i int) bool {
+	switch typ {
+	case tokenizer.SEMICOLON, tokenizer.NEWLINE, tokenizer.RBRACE, tokenizer.EOF:
+		return true
+	case tokenizer.LANGLE:
+		return isStyleTagEndAt(ts, i)
+	case tokenizer.AT:
+		return isEndMarkerAt(ts, i)
+	}
+	return false
+}
+
+func isStyleRule(ts *stream.TokenStream) bool {
+	// Scan raw tokens once, keeping a semantic offset for marker lookahead.
+	for raw, i := 0, 0; ; raw++ {
+		typ := ts.PeekRawTokenAt(raw).Type
+		if typ == tokenizer.COMMENT {
+			continue
+		}
+		if typ == tokenizer.LBRACE {
+			return true
+		}
+		if isStyleBoundary(ts, typ, i) {
+			return false
+		}
+		i++
+	}
+}
+
+// isStyleRule has already located the opening brace.
+func parseStyleSelectors(ts *stream.TokenStream) ([]string, error) {
+	var selectors []string
+	var selector strings.Builder
+	for !ts.AssertType(tokenizer.LBRACE) {
+		tok := ts.Emit()
+		if tok.Type != tokenizer.COMMA {
+			selector.WriteString(tok.Literal)
+			continue
+		}
+		if selector.Len() == 0 {
+			return nil, NewParserError(tok, "empty selector in style rule")
+		}
+		selectors = append(selectors, selector.String())
+		selector.Reset()
+	}
+	if selector.Len() == 0 {
+		return nil, NewParserError(ts.PeekAt(0), "empty selector in style rule")
+	}
+	return append(selectors, selector.String()), nil
+}
+
+func parseStyleDeclaration(ts *stream.TokenStream) (*ast.StyleDeclaration, error) {
+	property := ts.Emit()
+	ts.TryConsumeType(tokenizer.COLON)
+	if atStyleStatementEnd(ts) {
+		pos := ts.LastSemanticToken().Span.End
+		return nil, NewParserErrorAt(tokenizer.SourceSpan{Start: pos, End: pos}, "expected value after style declaration")
+	}
+	first := ts.Emit()
+	for !atStyleStatementEnd(ts) {
+		ts.Emit()
+	}
+	value := ts.SliceInputEnclosingTokens(first, ts.LastSemanticToken())
+	ts.TryConsumeType(tokenizer.SEMICOLON)
+	return &ast.StyleDeclaration{Property: property.Literal, Value: value}, nil
 }

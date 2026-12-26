@@ -16,10 +16,14 @@ func newDirectParser(input string) *Parser {
 	return p
 }
 
-func newStyleParser(input string) (*Parser, Line) {
-	p := NewParser(dialect.NewGoDialect())
-	p.stream = stream.NewTokenStream(input)
-	return p, p.EmitNonEmptyLine()
+func parseValidStyleBlock(t *testing.T, input string) *ast.StyleBlock {
+	t.Helper()
+	var diagnostics ast.DiagnosticList
+	block, err := parseStyleBlock(stream.NewTokenStream(input), &diagnostics)
+	require.NoError(t, err)
+	require.Empty(t, diagnostics)
+	assertBlockClosed(t, block)
+	return block
 }
 
 // -----------------------------------------------------------------------------
@@ -69,11 +73,7 @@ class, interface {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p, opening := newStyleParser(tc.input)
-			sb, _ := p.parseStyleBlock(&opening, p)
-			require.NotNil(t, sb)
-			require.False(t, p.ast.HasErrors())
-			assertBlockClosed(t, sb)
+			sb := parseValidStyleBlock(t, tc.input)
 			require.Len(t, sb.Statements, len(tc.wantSelectors))
 
 			for i, wantSel := range tc.wantSelectors {
@@ -87,18 +87,15 @@ class, interface {
 }
 
 func TestParseStyleBlock_Errors(t *testing.T) {
-	p, opening := newStyleParser("<style>\nroot {\nFontColor: red;\n}\n")
-	sb, err := p.parseStyleBlock(&opening, p)
+	ts := stream.NewTokenStream("<style>\nroot {\nFontColor: red;\n}\n")
+	sb, err := parseStyleBlock(ts, nil)
 	require.Nil(t, sb)
 	require.ErrorContains(t, err, "unclosed <style>: expected </style>")
 }
 
 func TestParseStyleBlock_OpeningLine(t *testing.T) {
 	t.Run("closing tag on opening line", func(t *testing.T) {
-		p, opening := newStyleParser("<style></style>")
-		block, err := p.parseStyleBlock(&opening, p)
-		require.NoError(t, err)
-		assertBlockClosed(t, block)
+		block := parseValidStyleBlock(t, "<style></style>")
 		require.Empty(t, block.Statements)
 	})
 
@@ -124,6 +121,62 @@ func TestParseStyleBlock_PreservesDiagramEnd(t *testing.T) {
 	end, ok := diagram.Statements[2].(*ast.DiagramBound)
 	require.True(t, ok)
 	require.False(t, end.IsStart)
+}
+
+func TestParseStyleInlineStatements(t *testing.T) {
+	input := "@startuml\n<style>root { FontColor red; Margin 10; child { FontSize: 12 } }</style>\nclass Next\n@enduml"
+	diagram, err := NewParser(dialect.NewGoDialect()).Parse(input)
+	require.NoError(t, err)
+	require.Len(t, diagram.Statements, 4)
+	require.IsType(t, &ast.Entity{}, diagram.Statements[2])
+	block := diagram.Statements[1].(*ast.StyleBlock)
+	assertBlockClosed(t, block)
+	require.Len(t, block.Statements, 1)
+	root := block.Statements[0].(*ast.StyleRule)
+	assertBlockClosed(t, root)
+	require.Len(t, root.Statements, 3)
+	for i, source := range []string{"FontColor red;", "Margin 10;", "child { FontSize: 12 }"} {
+		span := root.Statements[i].Span()
+		require.Equal(t, source, input[span.Start.Offset:span.End.Offset])
+	}
+	require.Equal(t, "red", root.Statements[0].(*ast.StyleDeclaration).Value)
+	require.Equal(t, "10", root.Statements[1].(*ast.StyleDeclaration).Value)
+	child := root.Statements[2].(*ast.StyleRule)
+	assertBlockClosed(t, child)
+	require.Len(t, child.Statements, 1)
+	require.Equal(t, "12", child.Statements[0].(*ast.StyleDeclaration).Value)
+}
+
+func TestParseStyleInlineRecovery(t *testing.T) {
+	input := "@startuml\n<style>\nroot {\nColor: ; Margin 10;\n} </style>\nclass Next\n@enduml"
+	diagram, err := NewParser(dialect.NewGoDialect()).Parse(input)
+	require.Error(t, err)
+	require.Len(t, diagram.Statements, 4)
+	require.IsType(t, &ast.Entity{}, diagram.Statements[2])
+	block := diagram.Statements[1].(*ast.StyleBlock)
+	assertBlockClosed(t, block)
+	root := block.Statements[0].(*ast.StyleRule)
+	require.Len(t, root.Statements, 2)
+	assertBadStyleStatement(t, input, root.Statements[0], diagram.Diagnostics, "Color: ;", "expected value")
+	require.Equal(t, "Margin", root.Statements[1].(*ast.StyleDeclaration).Property)
+}
+
+func TestParseStyleClosingTagBoundaries(t *testing.T) {
+	input := "@startuml\n<style>root { FontColor red</style>\nclass Next\n@enduml"
+	diagram, err := NewParser(dialect.NewGoDialect()).Parse(input)
+	require.Error(t, err)
+	require.Len(t, diagram.Statements, 4)
+	block := diagram.Statements[1].(*ast.StyleBlock)
+	assertBlockClosed(t, block)
+	assertBadStyleStatement(t, input, block.Statements[0], diagram.Diagnostics, "root { FontColor red", "unclosed style rule")
+	require.IsType(t, &ast.Entity{}, diagram.Statements[2])
+
+	input = "@startuml\n<style></style> junk\nclass Next\n@enduml"
+	diagram, err = NewParser(dialect.NewGoDialect()).Parse(input)
+	require.ErrorContains(t, err, "unexpected tokens after statement")
+	require.Len(t, diagram.Statements, 5)
+	require.IsType(t, &ast.BadStatement{}, diagram.Statements[2])
+	require.IsType(t, &ast.Entity{}, diagram.Statements[3])
 }
 
 func TestParseStyleBlock_Recovery(t *testing.T) {
@@ -219,6 +272,7 @@ func assertBadStyleStatement(t *testing.T, input string, stmt ast.Statement, dia
 	require.True(t, ok, "expected a BadStatement, got %T", stmt)
 	require.Len(t, diagnostics, 1)
 	require.Same(t, diagnostics[0], bad.Diagnostic)
+	require.Same(t, bad, bad.Diagnostic.Node)
 	require.Contains(t, bad.Diagnostic.Message, message)
 	span := bad.Span()
 	require.Equal(t, source, input[span.Start.Offset:span.End.Offset])
@@ -236,11 +290,7 @@ root {
     Margin: 10;
 }
 </style>`
-	p, opening := newStyleParser(input)
-	sb, _ := p.parseStyleBlock(&opening, p)
-	require.NotNil(t, sb)
-	require.False(t, p.ast.HasErrors())
-	assertBlockClosed(t, sb)
+	sb := parseValidStyleBlock(t, input)
 
 	require.Len(t, sb.Statements, 1, "expected single statement in style block")
 
@@ -272,11 +322,7 @@ class {
     LineThickness: 2;
 }
 </style>`
-	p, opening := newStyleParser(input)
-	sb, _ := p.parseStyleBlock(&opening, p)
-	require.NotNil(t, sb)
-	require.False(t, p.ast.HasErrors())
-	assertBlockClosed(t, sb)
+	sb := parseValidStyleBlock(t, input)
 
 	require.Len(t, sb.Statements, 1)
 
@@ -317,11 +363,7 @@ classDiagram {
     }
 }
 </style>`
-	p, opening := newStyleParser(input)
-	sb, _ := p.parseStyleBlock(&opening, p)
-	require.NotNil(t, sb)
-	require.False(t, p.ast.HasErrors())
-	assertBlockClosed(t, sb)
+	sb := parseValidStyleBlock(t, input)
 
 	require.Len(t, sb.Statements, 1)
 
@@ -351,16 +393,12 @@ classDiagram {
 func TestParseStyleBlockDirectivesAndTrivia(t *testing.T) {
 	input := `<style>
 !include_once common.puml
-root {
+root { ' rule comment
     ' comment before prop
     FontName: Helvetica; ' inline comment
 }
 </style>`
-	p, opening := newStyleParser(input)
-	sb, _ := p.parseStyleBlock(&opening, p)
-	require.NotNil(t, sb)
-	require.False(t, p.ast.HasErrors())
-	assertBlockClosed(t, sb)
+	sb := parseValidStyleBlock(t, input)
 	require.Len(t, sb.Statements, 2)
 
 	// Directive
@@ -370,6 +408,8 @@ root {
 	// Rule & Declaration with trivia
 	rule := sb.Statements[1].(*ast.StyleRule)
 	assertBlockClosed(t, rule)
+	require.Len(t, rule.GetTrailingTrivia(), 1)
+	require.Contains(t, rule.GetTrailingTrivia()[0].Text, "rule comment")
 	decl := rule.Statements[0].(*ast.StyleDeclaration)
 	require.Equal(t, "FontName", decl.Property)
 	require.Equal(t, "Helvetica", decl.Value)

@@ -39,18 +39,23 @@ Use a line for a relationship, declaration header or member. Use a sequence of
 lines for a body whose members are line-oriented. Keep continuous traversal
 available when a line would hide or discard information the grammar needs.
 
-- A [style rule](pkg/parser/parse_styling.go) can contain multiple declarations
-  on one line. Both semicolons and newlines can terminate a declaration.
-- An [SVG sprite](pkg/parser/parse_sprite.go) can start midway through a line.
-  An apostrophe can delimit an SVG attribute rather than start a PUML comment.
-  Read the original markup instead of reconstructing it from semantic tokens.
+- [Style blocks](pkg/parser/parse_styling.go) use `TokenStream` because rules
+  and declarations can share a line. A semicolon or newline ends a declaration.
+  A closing `}` also ends the value but belongs to the enclosing rule.
+- [Sprites](pkg/parser/parse_sprite.go) use `TokenStream` for the header and
+  body. Encoded data ends at a newline, raster rows end at newlines inside
+  `{ ... }`, and SVG markup ends at `</svg>`. The SVG parser matches the
+  closing tokens and slices the original source to preserve the markup.
 - A procedure can discover its closing delimiter as it parses. The caller
   need not identify the entire region in advance.
 
 The reader owns one authoritative source position. Lexer lookahead may run
-ahead of it. When switching to raw reading, discard speculative tokens and
-resume at the agreed source offset. Resume tokenization with absolute source
-coordinates. Lookahead must not commit consumption or attach comments.
+ahead of it, but must not commit consumption or attach comments.
+
+Slicing the source still requires the lexer to recognize the closing tag.
+An apostrophe in an SVG attribute can start a PUML comment that hides `</svg>`.
+If raw reading is introduced, discard speculative tokens at the switch and
+resume tokenization with absolute source coordinates.
 
 ### Consumption and recovery
 
