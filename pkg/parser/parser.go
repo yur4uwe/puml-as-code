@@ -133,6 +133,9 @@ func (p *Parser) Parse(input string) (*ast.Diagram, error) {
 			}
 			break
 		}
+		if err == nil {
+			p.recoverTrailingTokens(&p.ast.Statements)
+		}
 	}
 
 	if p.TargetID == "" {
@@ -218,7 +221,12 @@ func (p *Parser) parseDiagramStatement() (ast.Statement, error) {
 		}
 		return cmd, nil
 	case keyword.Sprite:
-		return parseSprite(p.readLine(), p)
+		sprite, err := parseSprite(p.stream)
+		if err != nil {
+			p.syncToLineOrBlockEnd()
+			return nil, err
+		}
+		return sprite, nil
 	case keyword.Skinparam:
 		return p.parseSkinparamRoot()
 	case keyword.Title:

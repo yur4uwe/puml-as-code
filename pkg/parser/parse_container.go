@@ -155,6 +155,9 @@ func (p *Parser) parseContainer() (*ast.Container, error) {
 		p.stream.EmitCommentToks()
 		stmt.SetMetadata(span, leading, p.dumpTrivia())
 		container.Statements = append(container.Statements, stmt)
+		if err == nil {
+			p.recoverTrailingTokens(&container.Statements)
+		}
 		// A detached statement may already have consumed the misplaced closer.
 		if last := p.stream.LastSemanticToken(); last.Type == tokenizer.RBRACE {
 			inline, ok := stmt.(*ast.InlineMember)

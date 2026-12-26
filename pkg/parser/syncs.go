@@ -1,6 +1,23 @@
 package parser
 
-import "yur4uwe/pac/pkg/tokenizer"
+import (
+	"yur4uwe/pac/pkg/parser/ast"
+	"yur4uwe/pac/pkg/tokenizer"
+)
+
+func (p *Parser) recoverTrailingTokens(statements *[]ast.Statement) {
+	if p.atStatementEnd() {
+		return
+	}
+	start := p.stream.PeekAt(0).Span.Start
+	p.syncToLineOrBlockEnd()
+	span := tokenizer.SourceSpan{Start: start, End: p.stream.PeekRawTokenAt(0).Span.Start}
+	p.stream.EmitCommentToks()
+	bad := &ast.BadStatement{}
+	bad.SetMetadata(span, nil, p.dumpTrivia())
+	bad.Diagnostic = p.ast.RecordErrorMessage(span, bad, "unexpected tokens after statement")
+	*statements = append(*statements, bad)
+}
 
 func (p *Parser) atStatementEnd() bool {
 	return p.stream.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF, tokenizer.RBRACE) || p.isEndMarker()

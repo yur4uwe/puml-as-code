@@ -216,3 +216,16 @@ skinparam class {
 		require.False(t, endBound.IsStart)
 	})
 }
+
+func TestContainerTrailingTokens(t *testing.T) {
+	input := "@startuml\npackage P {\nclass A {\n} class B\nclass C\n}\n@enduml"
+	diag, err := NewParser(dialect.NewGoDialect()).Parse(input)
+	require.Error(t, err)
+	require.Len(t, diag.Diagnostics, 1)
+	children := diag.Statements[1].(*ast.Container).Statements
+	require.Len(t, children, 3)
+	require.IsType(t, &ast.Entity{}, children[0])
+	bad := children[1].(*ast.BadStatement)
+	require.Equal(t, "class B", input[bad.Span().Start.Offset:bad.Span().End.Offset])
+	require.IsType(t, &ast.Entity{}, children[2])
+}

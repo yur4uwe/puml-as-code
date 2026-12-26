@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"yur4uwe/pac/pkg/parser/ast"
+	"yur4uwe/pac/pkg/stream"
 	"yur4uwe/pac/pkg/tokenizer"
 )
 
@@ -21,10 +22,14 @@ func (p *Parser) isStartMarker() bool {
 }
 
 func (p *Parser) isEndMarker() bool {
-	if !p.stream.AssertType(tokenizer.AT) {
+	return isEndMarker(p.stream)
+}
+
+func isEndMarker(ts *stream.TokenStream) bool {
+	if !ts.AssertType(tokenizer.AT) {
 		return false
 	}
-	tok := p.stream.PeekAt(1)
+	tok := ts.PeekAt(1)
 	if tok.Type != tokenizer.IDENTIFIER {
 		return false
 	}

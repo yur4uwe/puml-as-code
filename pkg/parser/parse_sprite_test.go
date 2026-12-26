@@ -6,7 +6,9 @@ import (
 
 	"yur4uwe/pac/internal/testutil"
 	"yur4uwe/pac/pkg/parser/ast"
+	"yur4uwe/pac/pkg/parser/dialect"
 	"yur4uwe/pac/pkg/stream"
+	"yur4uwe/pac/pkg/tokenizer"
 
 	"github.com/stretchr/testify/require"
 )
@@ -57,30 +59,25 @@ func TestParseSprite_Canonical(t *testing.T) {
 			name:       "svg/multiline",
 			sourceName: "$foo1",
 			sourceBody: multiLineSVG,
-			wantBody: &ast.SpriteSVG{Markup: ast.Ident{Literal: `<svg width="8" height="8">
-<g>
-
-<path d="M1 0l-1 1" />
-</g>
-</svg>`}},
+			wantBody:   &ast.SpriteSVG{Markup: ast.Ident{Literal: multiLineSVG}},
 		},
 		{
 			name:       "svg/closing tag after last child",
 			sourceName: "foo1",
 			sourceBody: "<svg>\n  <path/></svg>",
-			wantBody:   &ast.SpriteSVG{Markup: ast.Ident{Literal: "<svg>\n<path/></svg>"}},
+			wantBody:   &ast.SpriteSVG{Markup: ast.Ident{Literal: "<svg>\n  <path/></svg>"}},
 		},
 		{
 			name:       "svg/opening tag spans lines",
 			sourceName: "foo1",
 			sourceBody: "<svg\n  width=\"8\"\n  height=\"8\">\n</svg>",
-			wantBody:   &ast.SpriteSVG{Markup: ast.Ident{Literal: "<svg\nwidth=\"8\"\nheight=\"8\">\n</svg>"}},
+			wantBody:   &ast.SpriteSVG{Markup: ast.Ident{Literal: "<svg\n  width=\"8\"\n  height=\"8\">\n</svg>"}},
 		},
 		{
 			name:       "svg/consecutive blank lines",
 			sourceName: "foo1",
 			sourceBody: "<svg>\n \t\n\n  <path/>\n</svg>",
-			wantBody:   &ast.SpriteSVG{Markup: ast.Ident{Literal: "<svg>\n\n\n<path/>\n</svg>"}},
+			wantBody:   &ast.SpriteSVG{Markup: ast.Ident{Literal: "<svg>\n \t\n\n  <path/>\n</svg>"}},
 		},
 		{
 			name:       "encoded/4 gray levels",
@@ -106,20 +103,65 @@ func TestParseSprite_Canonical(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			const next = "class AfterSprite"
 			input := "sprite " + tc.sourceName + " " + tc.sourceBody + "\n" + next
-			p := &Parser{stream: stream.NewTokenStream(input)}
-			line := p.EmitNonEmptyLine()
-			sprite, err := parseSprite(line, p)
+			ts := stream.NewTokenStream(input)
+			sprite, err := parseSprite(ts)
 			require.NoError(t, err)
+			switch body := sprite.Body.(type) {
+			case *ast.SpriteSVG:
+				require.Equal(t, tc.sourceBody, input[body.Markup.Span.Start.Offset:body.Markup.Span.End.Offset])
+			case *ast.SpriteEncoded:
+				require.Equal(t, body.Data.Literal, input[body.Data.Span.Start.Offset:body.Data.Span.End.Offset])
+			}
 			want := &ast.Sprite{
 				Name: ast.Ident{Literal: strings.TrimPrefix(tc.sourceName, "$")},
 				Body: tc.wantBody,
 			}
 			testutil.SemanticEqual(t, want, sprite)
 
-			nextLine := p.EmitNonEmptyLine()
-			require.Equal(t, next, nextLine.StringifyRemaining())
+			require.Equal(t, tokenizer.NEWLINE, ts.Emit().Type)
+			require.Equal(t, next, ts.ReadUntilNewline())
 		})
 	}
+}
+
+func TestParseSprite_Recovery(t *testing.T) {
+	for _, tc := range []struct{ body, junk string }{
+		{singleLineSVG, "class B"},
+		{literalSpriteBody, "bad  \t tokens  "},
+	} {
+		t.Run(tc.junk, func(t *testing.T) {
+			decl := "sprite $foo " + tc.body
+			input := "@startuml\n" + decl + " " + tc.junk + "\nclass AfterSprite\n@enduml"
+			diag, err := NewParser(dialect.NewGoDialect()).Parse(input)
+			require.Error(t, err)
+			require.Len(t, diag.Diagnostics, 1)
+			require.Len(t, diag.Statements, 5)
+			sprite := diag.Statements[1].(*ast.Sprite)
+			require.Equal(t, decl, input[sprite.Span().Start.Offset:sprite.Span().End.Offset])
+			bad := diag.Statements[2].(*ast.BadStatement)
+			require.Equal(t, tc.junk, input[bad.Span().Start.Offset:bad.Span().End.Offset])
+			require.Same(t, bad.Diagnostic, diag.Diagnostics[0])
+			require.IsType(t, &ast.Entity{}, diag.Statements[3])
+		})
+	}
+
+	t.Run("malformed header", func(t *testing.T) {
+		const malformed = "sprite $foo [bad/4z]   data"
+		input := "@startuml\n" + malformed + "\nclass AfterSprite\n@enduml"
+		diag, err := NewParser(dialect.NewGoDialect()).Parse(input)
+		require.Error(t, err)
+		require.Len(t, diag.Statements, 4)
+		bad := diag.Statements[1].(*ast.BadStatement)
+		require.Equal(t, malformed, input[bad.Span().Start.Offset:bad.Span().End.Offset])
+		require.IsType(t, &ast.Entity{}, diag.Statements[2])
+	})
+
+	t.Run("trailing comment", func(t *testing.T) {
+		input := "@startuml\nsprite $foo " + singleLineSVG + " ' comment\n@enduml"
+		diag, err := NewParser(dialect.NewGoDialect()).Parse(input)
+		require.NoError(t, err)
+		require.Len(t, diag.Statements[1].GetTrailingTrivia(), 1)
+	})
 }
 
 func TestParseSprite_Errors(t *testing.T) {
@@ -251,9 +293,8 @@ func TestParseSprite_Errors(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := &Parser{stream: stream.NewTokenStream(tc.input)}
-			line := p.EmitNonEmptyLine()
-			sprite, err := parseSprite(line, p)
+			ts := stream.NewTokenStream(tc.input)
+			sprite, err := parseSprite(ts)
 			require.Error(t, err)
 			require.ErrorContains(t, err, tc.errContains)
 			require.Nil(t, sprite)

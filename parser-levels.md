@@ -43,10 +43,10 @@ Parse
     ├── parseVisibilityCommand (Line)
     ├── parseDiagDirection (Line)
     ├── parseSetCommand (Line)
-    ├── parseSprite (Line)
-    │   ├── parseSVG (Line)
-    │   ├── parseRasterBytes (Line)
-    │   └── parseEncoded (Line)
+    ├── parseSprite (Stream)
+    │   ├── parseSVG (Stream)
+    │   ├── parseRasterBytes (Stream)
+    │   └── parseEncoded (Stream)
     ├── parseSkinparamRoot
     │   └── parseSkinparamStatement
     │       ├── parseSkinparamBlockMembers

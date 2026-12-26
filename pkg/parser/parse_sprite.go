@@ -5,38 +5,34 @@ import (
 	"strings"
 
 	"yur4uwe/pac/pkg/parser/ast"
+	"yur4uwe/pac/pkg/stream"
 	"yur4uwe/pac/pkg/tokenizer"
 )
 
-func parseSprite(l Line, feed LineFeed) (*ast.Sprite, error) {
-	if _, ok := l.TryConsumeIdent("sprite"); !ok {
-		return nil, NewParserErrorf(l.Peek(), "expected 'sprite' keyword, got: %s(%s)", l.Peek().Type, l.Peek().Literal)
+func parseSprite(ts *stream.TokenStream) (*ast.Sprite, error) {
+	if tok, ok := ts.TryConsume(ident("sprite")); !ok {
+		return nil, NewParserErrorf(tok, "expected 'sprite' keyword, got: %s(%s)", tok.Type, tok.Literal)
 	}
 
-	sprite := &ast.Sprite{}
-
-	if t, ok := l.TryConsumeType(tokenizer.DOLLAR); ok {
-		sprite.Name.Span.Start = t.Span.Start
-	} // unfortunately the $ isn't required
-
-	if ident, ok := l.TryConsumeType(tokenizer.IDENTIFIER); !ok {
-		return nil, NewParserErrorf(l.Peek(), "expected identifier for a sprite, got: %s(%s)", l.Peek().Type, l.Peek().Literal)
-	} else if sprite.Name.Span.Start.IsZero() {
-		sprite.Name = ast.IdentFromToken(ident)
-	} else {
-		sprite.Name.Literal = ident.Literal
-		sprite.Name.Span.End = ident.Span.End
+	dollar, prefixed := ts.TryConsumeType(tokenizer.DOLLAR)
+	name, ok := ts.TryConsumeType(tokenizer.IDENTIFIER)
+	if !ok {
+		return nil, NewParserErrorf(name, "expected identifier for a sprite, got: %s(%s)", name.Type, name.Literal)
+	}
+	sprite := &ast.Sprite{Name: ast.IdentFromToken(name)}
+	if prefixed {
+		sprite.Name.Span.Start = dollar.Span.Start
 	}
 
 	var err error
-	nextTok := l.Peek()
+	nextTok := ts.PeekAt(0)
 	switch nextTok.Type {
 	case tokenizer.LANGLE: // svg body
-		sprite.Body, err = parseSVG(l, feed)
+		sprite.Body, err = parseSVG(ts)
 	case tokenizer.LBRACE: // literal raw bytes
-		sprite.Body, err = parseRasterBytes(&l, feed)
+		sprite.Body, err = parseRasterBytes(ts)
 	case tokenizer.LBRACKET: // encoded image
-		sprite.Body, err = parseEncoded(&l)
+		sprite.Body, err = parseEncoded(ts)
 	default:
 		err = NewParserErrorf(nextTok, "unexpected token in sprite body parsing, expected any of: '<', '[' or '{', got: %s(%s)", nextTok.Type, nextTok.Literal)
 	}
@@ -47,13 +43,13 @@ func parseSprite(l Line, feed LineFeed) (*ast.Sprite, error) {
 	return sprite, nil
 }
 
-func parseSVG(l Line, feed LineFeed) (*ast.SpriteSVG, error) {
+func parseSVG(ts *stream.TokenStream) (*ast.SpriteSVG, error) {
 	opener := []tokenizer.Token{unamb(tokenizer.LANGLE), ident("svg")}
-	if !l.AssertSeq(opener) {
-		return nil, NewParserError(l.Peek(), "failed to match svg opening sequence")
+	if !ts.AssertSeq(opener) {
+		return nil, NewParserError(ts.PeekAt(0), "failed to match svg opening sequence")
 	}
 
-	start := l.Peek()
+	start := ts.PeekAt(0)
 	closer := []tokenizer.Token{
 		unamb(tokenizer.LANGLE),
 		unamb(tokenizer.SLASH),
@@ -61,41 +57,29 @@ func parseSVG(l Line, feed LineFeed) (*ast.SpriteSVG, error) {
 		unamb(tokenizer.RANGLE),
 	}
 
-	var markup strings.Builder
-	previousEndLine := start.Span.Start.Line
-	for line := l; ; line = feed.EmitNonEmptyLine() {
-		lineStart := line.Peek()
-		for ; previousEndLine < lineStart.Span.Start.Line; previousEndLine++ {
-			markup.WriteByte('\n')
+	for !ts.AssertSeq(closer) {
+		if ts.AssertType(tokenizer.EOF) {
+			return nil, ast.NewUnclosedBlockError("svg sprite", "</svg>")
 		}
-
-		for line.Remaining() >= len(closer) {
-			if line.AssertSeq(closer) {
-				end := line.PeekAt(len(closer) - 1)
-				markup.WriteString(line.SliceInputEnclosingTokens(lineStart, end))
-				return &ast.SpriteSVG{Markup: ast.Ident{
-					Literal: markup.String(),
-					Span:    tokenizer.SpanEnclosing(start, end),
-				}}, nil
-			}
-			line.Emit()
-		}
-
-		lineEnd := line.Tokens[len(line.Tokens)-1]
-		markup.WriteString(line.SliceInputEnclosingTokens(lineStart, lineEnd))
-		previousEndLine = lineEnd.Span.End.Line
-		if next := feed.PeekNonEmptyLine(); next.IsEmpty() || next.IsDiagramEnd() {
-			break
+		if ts.Emit().Type == tokenizer.NEWLINE && isEndMarker(ts) {
+			return nil, ast.NewUnclosedBlockError("svg sprite", "</svg>")
 		}
 	}
-	return nil, ast.NewUnclosedBlockError("svg sprite", "</svg>")
+	var end tokenizer.Token
+	for range closer {
+		end = ts.Emit()
+	}
+	return &ast.SpriteSVG{Markup: ast.Ident{
+		Literal: ts.SliceInputEnclosingTokens(start, end),
+		Span:    tokenizer.SpanEnclosing(start, end),
+	}}, nil
 }
 
-func parseEncoded(l *Line) (*ast.SpriteEncoded, error) {
+func parseEncoded(ts *stream.TokenStream) (*ast.SpriteEncoded, error) {
 	b := &ast.SpriteEncoded{}
-	headerOpener := l.Emit() // guaranteed '['
-	if sizeTok, ok := l.TryConsumeType(tokenizer.IDENTIFIER); !ok {
-		return nil, NewParserErrorf(l.Peek(), "expected size identifier, got: %s(%s)", l.Peek().Type, l.Peek().Literal)
+	headerOpener := ts.Emit() // guaranteed '['
+	if sizeTok, ok := ts.TryConsumeType(tokenizer.IDENTIFIER); !ok {
+		return nil, NewParserErrorf(sizeTok, "expected size identifier, got: %s(%s)", sizeTok.Type, sizeTok.Literal)
 	} else {
 		sizeInts := strings.SplitN(sizeTok.Literal, "x", 2)
 		if len(sizeInts) != 2 {
@@ -113,11 +97,11 @@ func parseEncoded(l *Line) (*ast.SpriteEncoded, error) {
 		b.Width = width
 		b.Height = height
 	}
-	if _, ok := l.TryConsumeType(tokenizer.SLASH); !ok {
-		return nil, NewParserErrorf(l.Peek(), "expected slash to divide size and gray level, got: %s(%s)", l.Peek().Type, l.Peek().Literal)
+	if tok, ok := ts.TryConsumeType(tokenizer.SLASH); !ok {
+		return nil, NewParserErrorf(tok, "expected slash to divide size and gray level, got: %s(%s)", tok.Type, tok.Literal)
 	}
-	if grayLevel, ok := l.TryConsumeType(tokenizer.IDENTIFIER); !ok {
-		return nil, NewParserErrorf(l.Peek(), "expected gray level identifier, got: %s(%s)", l.Peek().Type, l.Peek().Literal)
+	if grayLevel, ok := ts.TryConsumeType(tokenizer.IDENTIFIER); !ok {
+		return nil, NewParserErrorf(grayLevel, "expected gray level identifier, got: %s(%s)", grayLevel.Type, grayLevel.Literal)
 	} else {
 		before, after, found := strings.Cut(grayLevel.Literal, "z")
 		if !found {
@@ -140,22 +124,22 @@ func parseEncoded(l *Line) (*ast.SpriteEncoded, error) {
 
 		b.GrayLevel = level
 	}
-	headerCloser, ok := l.TryConsumeType(tokenizer.RBRACKET)
+	headerCloser, ok := ts.TryConsumeType(tokenizer.RBRACKET)
 	if !ok {
 		return nil, ast.NewUnclosedBlockError("encoded sprite header", "]")
 	}
 	b.HeaderSpan = tokenizer.SpanEnclosing(headerOpener, headerCloser)
 
-	if l.Remaining() == 0 {
-		return nil, NewParserError(l.Peek(), "missing payload")
+	if ts.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF) {
+		return nil, NewParserError(ts.PeekAt(0), "missing payload")
 	}
 
-	encodedStart := l.Peek()
+	encodedStart := ts.PeekAt(0)
 	if encodedStart.Type != tokenizer.IDENTIFIER {
-		return nil, NewParserErrorf(l.Peek(), "unexpected token after encoded image header, got %s(%s)", encodedStart.Type, encodedStart.Literal)
+		return nil, NewParserErrorf(encodedStart, "unexpected token after encoded image header, got %s(%s)", encodedStart.Type, encodedStart.Literal)
 	}
-	encoded := l.StringifyRemaining()
-	encodedEnd := l.Prev()
+	encoded := ts.ReadUntilNewline()
+	encodedEnd := ts.LastSemanticToken()
 	b.Data = ast.Ident{
 		Literal: encoded,
 		Span:    tokenizer.SpanEnclosing(encodedStart, encodedEnd),
@@ -163,26 +147,31 @@ func parseEncoded(l *Line) (*ast.SpriteEncoded, error) {
 	return b, nil
 }
 
-func parseRasterBytes(l *Line, feed LineFeed) (*ast.SpriteLiteral, error) {
-	opener := l.Emit()
+func parseRasterBytes(ts *stream.TokenStream) (*ast.SpriteLiteral, error) {
+	opener := ts.Emit()
 	b := &ast.SpriteLiteral{}
 	spriteWidth := -1
+	if !ts.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF) {
+		return nil, NewParserError(ts.PeekAt(0), "expected newline after raster sprite opener")
+	}
 	for {
-		if next := feed.PeekNonEmptyLine(); next.IsDiagramEnd() || next.IsEmpty() {
+		for ts.AssertType(tokenizer.NEWLINE) {
+			ts.Emit()
+		}
+		if ts.AssertType(tokenizer.EOF) || isEndMarker(ts) {
 			return nil, ast.NewUnclosedBlockError("raster sprite body", "}")
 		}
-		line := feed.EmitNonEmptyLine()
-		if closer, ok := line.TryConsumeType(tokenizer.RBRACE); ok {
+		if closer, ok := ts.TryConsumeType(tokenizer.RBRACE); ok {
 			b.Span = tokenizer.SpanEnclosing(opener, closer)
 			break
 		}
-		if len(line.Tokens) > 1 {
-			return nil, NewParserError(line.Tokens[1], "too many tokens on raster line")
+		rowTok := ts.Emit()
+		if !ts.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF) {
+			return nil, NewParserError(ts.PeekAt(0), "too many tokens on raster line")
 		}
-		if !line.AssertAnyType(tokenizer.IDENTIFIER, tokenizer.NUMBER) {
-			return nil, NewParserErrorf(line.Peek(), "unexpected token on literal raster sprite, should only consist of identifiers, got: %s(%s)", line.Peek().Type, line.Peek().Literal)
+		if rowTok.Type != tokenizer.IDENTIFIER && rowTok.Type != tokenizer.NUMBER {
+			return nil, NewParserErrorf(rowTok, "unexpected token on literal raster sprite, should only consist of identifiers, got: %s(%s)", rowTok.Type, rowTok.Literal)
 		}
-		rowTok := line.Emit()
 		row := rowTok.Literal
 		if spriteWidth == -1 {
 			spriteWidth = len(row)

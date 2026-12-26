@@ -42,7 +42,6 @@ func (ts *TokenStream) ConsumeTextBlock(delimiterLiterals ...string) (string, er
 
 		if tokenizer.MatchTokenLine(curLineToks, delim) {
 			closerStartOffset = curLineToks[0].Span.Start.Offset
-			ts.TryConsumeType(tokenizer.NEWLINE)
 			break
 		} else if tokenizer.MatchTokenLine(curLineToks, "@enduml") {
 			return "", ErrUnexpectedEOF
