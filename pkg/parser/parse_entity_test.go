@@ -745,7 +745,7 @@ func TestParseFieldOrMethod(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			l, _ := stream.NewTokenStream(tc.input).EmitLine()
+			l := stream.NewTokenStream(tc.input).EmitLine()
 			entryTok := l.Peek()
 			require.Equal(t, tc.entryType, entryTok.Type)
 			if entryTok.Type == tokenizer.IDENTIFIER {
@@ -974,7 +974,7 @@ func TestParseInlineMember(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			var diagnostics ast.DiagnosticList
-			l, _ := stream.NewTokenStream(tc.input).EmitLine()
+			l := stream.NewTokenStream(tc.input).EmitLine()
 			member := parseInlineMember(l, ".", dialect.NewGoDialect(), &diagnostics)
 			require.Empty(t, diagnostics)
 			require.Equal(t, tc.wantTargetName, member.Target.EntityName(), "expected entity %q but got %q", tc.wantTargetName, member.Target.EntityName())
@@ -1029,7 +1029,7 @@ func TestParseInlineMember_Errors(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			var diagnostics ast.DiagnosticList
-			l, _ := stream.NewTokenStream(tc.input).EmitLine()
+			l := stream.NewTokenStream(tc.input).EmitLine()
 			im := parseInlineMember(l, ".", dialect.NewGoDialect(), &diagnostics)
 			require.Equal(t, "Foo", im.Target.EntityName())
 			require.Nil(t, im.Member)

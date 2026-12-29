@@ -189,7 +189,7 @@ func parseLayoutAlignmentToken(tok tokenizer.Token, blockKind ast.TextBlockKind)
 }
 
 func parseLayoutStatement(feed LineFeed) (*ast.TextBlock, error) {
-	l, _ := feed.EmitLine()
+	l := feed.EmitLine()
 	first := l.Emit()
 	kwTok := first
 	hasAlignment := keyword.Classify(first.Literal) == keyword.Direction
@@ -246,8 +246,8 @@ func parseLayoutStatement(feed LineFeed) (*ast.TextBlock, error) {
 	start := l.Span.End.Offset
 	end := start
 	for {
-		line, ok := feed.PeekLine()
-		if !ok {
+		line := feed.PeekLine()
+		if line.IsEOF() {
 			return nil, WrapParserError(kwTok, ast.NewUnclosedBlockError(kwTok.Literal, closer))
 		}
 		if len(line.Tokens) == 2 && isEndMarker(&line) {

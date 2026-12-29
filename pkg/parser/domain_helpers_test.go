@@ -16,7 +16,7 @@ func newParserForTest(input string) *Parser {
 }
 
 func TestTryReadModifier(t *testing.T) {
-	l, _ := stream.NewTokenStream("{abstract} {static} class").EmitLine()
+	l := stream.NewTokenStream("{abstract} {static} class").EmitLine()
 
 	mod, err := tryReadModifier(&l)
 	require.NoError(t, err)
@@ -107,7 +107,7 @@ func TestTryInterpretClassSeparator(t *testing.T) {
 		{"--- Public -- Methods ---", '-', 6, "Public -- Methods"},
 	} {
 		t.Run(tc.input, func(t *testing.T) {
-			l, _ := stream.NewTokenStream(tc.input).EmitLine()
+			l := stream.NewTokenStream(tc.input).EmitLine()
 			sep := tryInterpretClassSeparator(l)
 			require.NotNil(t, sep)
 			require.Equal(t, tc.mark, sep.Type)
@@ -223,7 +223,7 @@ func TestReadDiagramBounds(t *testing.T) {
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
 			ts := stream.NewTokenStream(tc.input)
-			l, _ := ts.EmitLine()
+			l := ts.EmitLine()
 			b, err := readStartBound(&l)
 			if tc.expectError {
 				require.Error(t, err)
@@ -255,7 +255,7 @@ func TestReadDiagramBounds(t *testing.T) {
 				require.Equal(t, tc.expectedParams, b.Params)
 			}
 
-			l, _ = ts.EmitLine()
+			l = ts.EmitLine()
 			b, err = readEndBounds(&l)
 			require.NoError(t, err)
 			require.False(t, b.IsStart)
@@ -273,7 +273,7 @@ func TestUnclosedBounds(t *testing.T) {
 		{"@startuml{file,key=value", "expected } at end of diagram bounds options"},
 	} {
 		t.Run(tc.input, func(t *testing.T) {
-			l, _ := stream.NewTokenStream(tc.input).EmitLine()
+			l := stream.NewTokenStream(tc.input).EmitLine()
 			bound, err := readStartBound(&l)
 			require.EqualError(t, err, tc.message)
 			require.Nil(t, bound)
@@ -282,7 +282,7 @@ func TestUnclosedBounds(t *testing.T) {
 }
 
 func TestStartBoundConsumesTrailingName(t *testing.T) {
-	l, _ := stream.NewTokenStream("@startuml(id=example) First  diagram").EmitLine()
+	l := stream.NewTokenStream("@startuml(id=example) First  diagram").EmitLine()
 	bound, err := readStartBound(&l)
 	require.NoError(t, err)
 	require.Equal(t, "First  diagram", bound.TrailingName)

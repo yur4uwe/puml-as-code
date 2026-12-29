@@ -5,11 +5,11 @@ import (
 	"yur4uwe/pac/pkg/tokenizer"
 )
 
-// LineFeed includes blank lines. PeekLine and EmitLine return false at EOF.
+// LineFeed includes blank lines. PeekLine and EmitLine return the zero Line at EOF.
 // Peeking leaves trivia untouched. Emitting consumes the terminating newline.
 type LineFeed interface {
-	PeekLine() (stream.Line, bool)
-	EmitLine() (stream.Line, bool)
+	PeekLine() stream.Line
+	EmitLine() stream.Line
 	SliceInput(start, end uint) string
 }
 

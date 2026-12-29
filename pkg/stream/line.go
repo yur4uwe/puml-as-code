@@ -9,10 +9,11 @@ import (
 
 // PeekLine returns the next line without consuming tokens or collecting trivia.
 // The span starts at the first raw token, excluding leading whitespace.
-func (ts *TokenStream) PeekLine() (Line, bool) {
+// At EOF it returns the zero Line.
+func (ts *TokenStream) PeekLine() Line {
 	tok := ts.PeekRawTokenAt(0)
 	if tok.Type == tokenizer.EOF {
-		return Line{}, false
+		return Line{}
 	}
 	start := tok.Span.Start
 	var toks []tokenizer.Token
@@ -26,22 +27,23 @@ func (ts *TokenStream) PeekLine() (Line, bool) {
 		Span:   tokenizer.SourceSpan{Start: start, End: tok.Span.End},
 		Tokens: toks,
 		Raw:    ts.SliceInput(start.Offset, tok.Span.End.Offset),
-	}, true
+	}
 }
 
 // EmitLine consumes through the next NEWLINE, including it in the source span
-// but not Tokens. A final unterminated line is emitted once. EOF is not consumed.
-func (ts *TokenStream) EmitLine() (Line, bool) {
-	l, ok := ts.PeekLine()
-	if !ok {
-		return Line{}, false
+// but not Tokens. A final unterminated line is emitted once.
+// At EOF it returns the zero Line without consuming EOF.
+func (ts *TokenStream) EmitLine() Line {
+	l := ts.PeekLine()
+	if l.IsEOF() {
+		return l
 	}
 	for range l.Tokens {
 		ts.Emit()
 	}
 	ts.EmitCommentToks()
 	ts.TryConsumeType(tokenizer.NEWLINE)
-	return l, true
+	return l
 }
 
 // Line is a detached cursor over non-comment tokens. Source slices may still
@@ -51,6 +53,12 @@ type Line struct {
 	Raw    string
 	Tokens []tokenizer.Token
 	Cursor int
+}
+
+// IsEOF reports whether PeekLine or EmitLine reached EOF.
+// Blank and comment-only lines still have a source span.
+func (l Line) IsEOF() bool {
+	return l.Span.IsZero()
 }
 
 // LineFromTokens detaches a syntax fragment bounded by its first and last tokens.

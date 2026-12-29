@@ -41,7 +41,7 @@ func (p *Parser) disambiguateIdent() (ast.Statement, error) {
 	}
 	next := p.stream.PeekAt(offset)
 	if next.Type == tokenizer.COLON && p.stream.PeekAt(offset+1).Type != tokenizer.COLON {
-		l, _ := p.stream.EmitLine()
+		l := p.stream.EmitLine()
 		im := parseInlineMember(l, p.separator, p.Dialect, &p.ast.Diagnostics)
 		if im.Member != nil {
 			im.Member.SetMetadata(im.Member.Span(), p.dumpTrivia(), nil)
@@ -100,7 +100,7 @@ func (p *Parser) disambiguateIdent() (ast.Statement, error) {
 	default:
 		return nil, nil
 	}
-	l, _ := p.stream.EmitLine()
+	l := p.stream.EmitLine()
 	return parseRelationship(&l, p.separator, &p.ast.Diagnostics)
 }
 

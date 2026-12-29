@@ -31,8 +31,8 @@ func TestLayoutBoundary(t *testing.T) {
 		_, err := parseLayoutStatement(ts)
 		require.ErrorIs(t, err, ast.ErrUnclosedBlock)
 		require.ErrorContains(t, err, "expected end legend before "+marker)
-		line, ok := ts.PeekLine()
-		require.True(t, ok)
+		line := ts.PeekLine()
+		require.False(t, line.IsEOF())
 		require.Equal(t, marker+"\n", line.Raw)
 	}
 }

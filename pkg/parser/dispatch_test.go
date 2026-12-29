@@ -73,7 +73,7 @@ func TestQualifiedNameCursors(t *testing.T) {
 		{"pkg::", "::", "pkg", tokenizer.COLON},
 	} {
 		t.Run(tc.input+" separator "+tc.separator, func(t *testing.T) {
-			l, _ := stream.NewTokenStream(tc.input).EmitLine()
+			l := stream.NewTokenStream(tc.input).EmitLine()
 			for _, c := range []tokenCursor{stream.NewTokenStream(tc.input), &l} {
 				ref := parseQualifiedName(c, tc.separator)
 				require.Equal(t, tc.name, ref.EntityName())

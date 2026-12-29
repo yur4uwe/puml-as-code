@@ -281,7 +281,7 @@ func (p *Parser) parseEntity() (*ast.Entity, error) {
 		}
 
 		leading := p.dumpTrivia()
-		l, _ := p.stream.EmitLine()
+		l := p.stream.EmitLine()
 		span, _ := tokenizer.TokenSliceSpan(l.Tokens)
 		var member ast.Member
 		if sep := tryInterpretClassSeparator(l); sep != nil {

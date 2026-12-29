@@ -12,7 +12,7 @@ import (
 )
 
 func TestVisibilityConsumesTarget(t *testing.T) {
-	l, _ := stream.NewTokenStream("hide empty  members").EmitLine()
+	l := stream.NewTokenStream("hide empty  members").EmitLine()
 	cmd, err := parseVisibilityCommand(&l)
 	require.NoError(t, err)
 	require.Equal(t, "empty  members", cmd.Target)
@@ -147,7 +147,7 @@ func TestParseScaleCommand_Valid(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			l, _ := stream.NewTokenStream(tc.input).EmitLine()
+			l := stream.NewTokenStream(tc.input).EmitLine()
 			got, err := parseScale(l)
 			require.NoError(t, err)
 			require.Zero(t, l.Cursor)
@@ -190,7 +190,7 @@ func TestParseScaleCommand_Errors(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			l, _ := stream.NewTokenStream(tc.input).EmitLine()
+			l := stream.NewTokenStream(tc.input).EmitLine()
 			got, err := parseScale(l)
 			require.Error(t, err)
 			require.Nil(t, got)

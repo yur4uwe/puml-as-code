@@ -483,7 +483,7 @@ func TestParseArrow(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			l, _ := stream.NewTokenStream(tc.input).EmitLine()
+			l := stream.NewTokenStream(tc.input).EmitLine()
 			got, err := parseArrow(&l)
 			if tc.expectErr {
 				require.Error(t, err)
@@ -773,7 +773,7 @@ func TestParseRelationship_Valid(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			l, _ := stream.NewTokenStream(tc.input).EmitLine()
+			l := stream.NewTokenStream(tc.input).EmitLine()
 			rel, err := parseRelationship(&l, ".", &ast.DiagnosticList{})
 			require.NoError(t, err)
 			testutil.SemanticEqual(t, tc.want, rel)
@@ -1213,7 +1213,7 @@ func TestParseRelationship_Invalid(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			l, _ := stream.NewTokenStream(tc.input).EmitLine()
+			l := stream.NewTokenStream(tc.input).EmitLine()
 			var diagnostics ast.DiagnosticList
 			rel, err := parseRelationship(&l, ".", &diagnostics)
 			if tc.name == "invalid multiplicity syntax emits info diagnostic and continues" {
@@ -1276,7 +1276,7 @@ func TestParseTargetRef(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			l, _ := stream.NewTokenStream(tc.input).EmitLine()
+			l := stream.NewTokenStream(tc.input).EmitLine()
 			for _, c := range []tokenCursor{stream.NewTokenStream(tc.input), &l} {
 				got, err := parseTargetRef(c, ".")
 				require.NoError(t, err)
@@ -1326,7 +1326,7 @@ func TestRelationshipStyle_Span(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			l, _ := stream.NewTokenStream(tc.input).EmitLine()
+			l := stream.NewTokenStream(tc.input).EmitLine()
 			got, err := parseRelationship(&l, ".", &ast.DiagnosticList{})
 			require.NoError(t, err)
 			require.NotNil(t, got)
@@ -1362,7 +1362,7 @@ func TestArrowStyle_Span(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			l, _ := stream.NewTokenStream(tc.input).EmitLine()
+			l := stream.NewTokenStream(tc.input).EmitLine()
 			got, err := parseRelationship(&l, ".", &ast.DiagnosticList{})
 			require.NoError(t, err)
 			require.NotNil(t, got)
@@ -1375,7 +1375,7 @@ func TestArrowStyle_Span(t *testing.T) {
 
 func TestRelationship_BothArrowStyleAndTrailingStyle(t *testing.T) {
 	input := "Foo -[dashed,#red,thickness=2]-> Bar #line:green;text:blue\n"
-	l, _ := stream.NewTokenStream(input).EmitLine()
+	l := stream.NewTokenStream(input).EmitLine()
 	got, err := parseRelationship(&l, ".", &ast.DiagnosticList{})
 	require.NoError(t, err)
 	require.NotNil(t, got)
@@ -1398,7 +1398,7 @@ func TestRelationship_BothArrowStyleAndTrailingStyle(t *testing.T) {
 func TestRelationshipStyleErrorSpan(t *testing.T) {
 	for _, input := range []string{"#line:;", "#line:red/;", "#line.;", "#text;", "#red;;"} {
 		t.Run(input, func(t *testing.T) {
-			l, _ := stream.NewTokenStream(input).EmitLine()
+			l := stream.NewTokenStream(input).EmitLine()
 			style, err := parseRelationshipStyle(&l)
 			require.Nil(t, style)
 			var parseErr ParserError
