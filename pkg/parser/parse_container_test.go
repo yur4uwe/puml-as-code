@@ -784,11 +784,6 @@ func TestParseContainer_Recovery(t *testing.T) {
 			if tc.bs == expectBlockUnclosed {
 				require.True(t, p.stream.AssertType(tokenizer.EOF), "expected stream to reach EOF on unclosed block")
 			} else {
-				// Next token must be the separating newline
-				require.Equal(t, tokenizer.NEWLINE, p.stream.PeekAt(0).Type, "expected next token to be NEWLINE after recovery")
-
-				// 5. Canary assertion: consume newline and parse subsequent statement
-				p.stream.Emit()
 				nextTok := p.stream.PeekAt(0)
 				require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
 				nextEnt, err := p.parseEntity()

@@ -9,7 +9,17 @@ import (
 )
 
 func (p *Parser) parseSkinparamRoot() (ast.Statement, error) {
-	return p.parseSkinparamStatement(true)
+	stmt, err := p.parseSkinparamStatement(true)
+	if err != nil {
+		return nil, err
+	}
+	if block, ok := stmt.(*ast.SkinparamBlock); ok && !block.IsClosed() {
+		return block, nil
+	}
+	if err := consumeStatementEnd(p.stream); err != nil {
+		return nil, err
+	}
+	return stmt, nil
 }
 
 func (p *Parser) parseSkinparamTarget() ([]tokenizer.Token, *ast.Stereotype, error) {
@@ -33,7 +43,7 @@ func (p *Parser) parseSkinparamTarget() ([]tokenizer.Token, *ast.Stereotype, err
 			break
 		}
 		switch nextTok.Type {
-		case tokenizer.NEWLINE, tokenizer.SEMICOLON, tokenizer.EOF, tokenizer.LBRACE:
+		case tokenizer.NEWLINE, tokenizer.SEMICOLON, tokenizer.EOF, tokenizer.LBRACE, tokenizer.RBRACE:
 			return tokens, stereo, nil
 		case tokenizer.DOT, tokenizer.UNDERSCORE, tokenizer.DASH, tokenizer.IDENTIFIER, tokenizer.NUMBER:
 			tokens = append(tokens, p.stream.Emit())
@@ -93,11 +103,6 @@ func (p *Parser) parseSkinparamStatement(isRoot bool) (stmt ast.Statement, err e
 			p.parseSkinparamBlockMembers(block)
 			return block, nil
 		}
-
-		if p.atStatementEnd() {
-			nextTok := p.stream.PeekAt(0)
-			return nil, NewParserError(nextTok, "Expected target or parameter after skinparam")
-		}
 	}
 	targetTokens, stereo, err = p.parseSkinparamTarget()
 	if err != nil {
@@ -120,7 +125,7 @@ func (p *Parser) parseSkinparamStatement(isRoot bool) (stmt ast.Statement, err e
 		return block, nil
 	}
 
-	toks := p.stream.ConsumeUntilType(tokenizer.NEWLINE, tokenizer.SEMICOLON)
+	toks := p.stream.ConsumeUntilType(tokenizer.NEWLINE, tokenizer.SEMICOLON, tokenizer.RBRACE)
 	value := p.stream.SliceInputEnclosingTokens(toks...)
 	p.stream.TryConsumeType(tokenizer.SEMICOLON)
 	return &ast.SkinparamSetting{
@@ -147,40 +152,30 @@ func (p *Parser) parseSkinparamBlockMembers(block *ast.SkinparamBlock) {
 			break
 		}
 
-		tok := p.stream.PeekAt(0)
-		switch tok.Type {
-		case tokenizer.NEWLINE, tokenizer.SEMICOLON:
+		if p.stream.AssertAnyType(tokenizer.NEWLINE, tokenizer.SEMICOLON) {
 			p.stream.Emit()
-			continue
-		case tokenizer.EXCLAMATION:
-			memberMark := p.mark(tok)
-			leadingTrivia := p.dumpTrivia()
-			member, err := p.parseDirective()
-			if err != nil {
-				p.ast.RecordError(err, tok.Span, nil)
-				continue
-			}
-			if member != nil {
-				p.stream.EmitCommentToks()
-				member.SetMetadata(p.span(memberMark), leadingTrivia, p.dumpTrivia())
-				block.Statements = append(block.Statements, member)
-			}
 			continue
 		}
 
+		tok := p.stream.PeekAt(0)
 		memberMark := p.mark(tok)
 		leadingTrivia := p.dumpTrivia()
 
-		member, err := p.parseSkinparamStatement(false)
+		var member ast.Statement
+		var err error
+		if tok.Type == tokenizer.EXCLAMATION {
+			l := p.stream.LineFromTokens(p.stream.ConsumeUntilType(tokenizer.NEWLINE, tokenizer.SEMICOLON, tokenizer.RBRACE))
+			member, err = parseDirective(&l)
+		} else {
+			member, err = p.parseSkinparamStatement(false)
+		}
 		if err != nil {
 			p.ast.RecordError(err, tok.Span, nil)
 			continue
 		}
-		if member != nil {
-			p.stream.EmitCommentToks()
-			member.SetMetadata(p.span(memberMark), leadingTrivia, p.dumpTrivia())
-			block.Statements = append(block.Statements, member)
-		}
+		p.stream.EmitCommentToks()
+		member.SetMetadata(p.span(memberMark), leadingTrivia, p.dumpTrivia())
+		block.Statements = append(block.Statements, member)
 	}
 
 	if rbraceTok, ok := p.stream.TryConsumeType(tokenizer.RBRACE); ok {

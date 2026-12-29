@@ -173,10 +173,10 @@ func TestParseStyleClosingTagBoundaries(t *testing.T) {
 
 	input = "@startuml\n<style></style> junk\nclass Next\n@enduml"
 	diagram, err = NewParser(dialect.NewGoDialect()).Parse(input)
-	require.ErrorContains(t, err, "unexpected tokens after statement")
-	require.Len(t, diagram.Statements, 5)
-	require.IsType(t, &ast.BadStatement{}, diagram.Statements[2])
-	require.IsType(t, &ast.Entity{}, diagram.Statements[3])
+	require.ErrorContains(t, err, "unexpected trailing tokens")
+	require.Len(t, diagram.Statements, 4)
+	assertBadStyleStatement(t, input, diagram.Statements[1], diagram.Diagnostics, "<style></style> junk", "unexpected trailing tokens")
+	require.Equal(t, "Next", diagram.Statements[2].(*ast.Entity).Identifier.EntityName())
 }
 
 func TestParseStyleBlock_Recovery(t *testing.T) {

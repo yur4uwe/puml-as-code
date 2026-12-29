@@ -9,6 +9,8 @@ func (p *Parser) dumpTrivia() []ast.Comment {
 	return dumpTrivia(p.stream)
 }
 
+// dumpTrivia drains collected comments in source order, retaining delimiters
+// and spans. The caller decides which node and which side they belong to.
 func dumpTrivia(ts *stream.TokenStream) []ast.Comment {
 	toks := ts.DumpCollectedTrivia()
 	if len(toks) == 0 {

@@ -41,7 +41,8 @@ func (p *Parser) disambiguateIdent() (ast.Statement, error) {
 	}
 	next := p.stream.PeekAt(offset)
 	if next.Type == tokenizer.COLON && p.stream.PeekAt(offset+1).Type != tokenizer.COLON {
-		im := parseInlineMember(p.readLine(), p.separator, p.Dialect, &p.ast.Diagnostics)
+		l, _ := p.stream.EmitLine()
+		im := parseInlineMember(l, p.separator, p.Dialect, &p.ast.Diagnostics)
 		if im.Member != nil {
 			im.Member.SetMetadata(im.Member.Span(), p.dumpTrivia(), nil)
 		}
@@ -68,7 +69,7 @@ func (p *Parser) disambiguateIdent() (ast.Statement, error) {
 		// The arrow or member reference commits to a relationship.
 	case offset > 1:
 		if next.Type != tokenizer.STRING {
-			p.syncToLineOrBlockEnd()
+			syncToLineOrBlockEnd(p.stream)
 			return nil, identError(prev, next, "expected relationship arrow or ':' after qualified target")
 		}
 	case next.Type == tokenizer.STRING:
@@ -83,7 +84,7 @@ func (p *Parser) disambiguateIdent() (ast.Statement, error) {
 			case tokenizer.LANGLE, tokenizer.IDENTIFIER:
 				return nil, nil
 			default:
-				p.syncToLineOrBlockEnd()
+				syncToLineOrBlockEnd(p.stream)
 				return nil, identError(after, tok, "must be either relationship continuation or generic identifier")
 			}
 		case tokenizer.HASH:
@@ -99,7 +100,7 @@ func (p *Parser) disambiguateIdent() (ast.Statement, error) {
 	default:
 		return nil, nil
 	}
-	l := p.readLine()
+	l, _ := p.stream.EmitLine()
 	return parseRelationship(&l, p.separator, &p.ast.Diagnostics)
 }
 

@@ -218,14 +218,39 @@ skinparam class {
 }
 
 func TestContainerTrailingTokens(t *testing.T) {
-	input := "@startuml\npackage P {\nclass A {\n} class B\nclass C\n}\n@enduml"
+	for _, stmt := range []string{
+		"class A class B",
+		"class A {\n} class B",
+		"package A junk",
+		"package A {\n} junk",
+		"skinparam {\n} junk",
+	} {
+		t.Run(stmt, func(t *testing.T) {
+			input := "@startuml\npackage P {\n" + stmt + "\nclass C\n}\n@enduml"
+			diag, err := NewParser(dialect.NewGoDialect()).Parse(input)
+			require.ErrorContains(t, err, "unexpected trailing tokens")
+			require.Len(t, diag.Diagnostics, 1)
+			children := diag.Statements[1].(*ast.Container).Statements
+			require.Len(t, children, 2)
+			bad := children[0].(*ast.BadStatement)
+			require.Equal(t, stmt, input[bad.Span().Start.Offset:bad.Span().End.Offset])
+			require.Equal(t, "C", children[1].(*ast.Entity).Identifier.EntityName())
+		})
+	}
+}
+
+func TestSkinparamStatementBoundaries(t *testing.T) {
+	input := "@startuml\nskinparam Color red; junk\nskinparam { !include a.puml; header { Color blue } !include b.puml }\nclass C\n@enduml"
 	diag, err := NewParser(dialect.NewGoDialect()).Parse(input)
-	require.Error(t, err)
+	require.ErrorContains(t, err, "unexpected trailing tokens")
 	require.Len(t, diag.Diagnostics, 1)
-	children := diag.Statements[1].(*ast.Container).Statements
+	require.Len(t, diag.Statements, 5)
+	require.IsType(t, &ast.BadStatement{}, diag.Statements[1])
+	children := diag.Statements[2].(*ast.SkinparamBlock).Statements
 	require.Len(t, children, 3)
-	require.IsType(t, &ast.Entity{}, children[0])
-	bad := children[1].(*ast.BadStatement)
-	require.Equal(t, "class B", input[bad.Span().Start.Offset:bad.Span().End.Offset])
-	require.IsType(t, &ast.Entity{}, children[2])
+	require.Equal(t, "a.puml", children[0].(*ast.IncludeDirective).Path)
+	nested := children[1].(*ast.SkinparamBlock)
+	require.Equal(t, "blue", nested.Statements[0].(*ast.SkinparamSetting).Value)
+	require.Equal(t, "b.puml", children[2].(*ast.IncludeDirective).Path)
+	require.Equal(t, "C", diag.Statements[3].(*ast.Entity).Identifier.EntityName())
 }

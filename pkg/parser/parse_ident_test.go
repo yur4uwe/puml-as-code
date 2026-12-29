@@ -298,7 +298,7 @@ func TestDisambiguateIdent_LineBoundary(t *testing.T) {
 	_, err := p.disambiguateIdent()
 	require.ErrorContains(t, err, "expected relationship arrow or ':'")
 	require.Equal(t, end, err.(ParserError).Span.Start)
-	require.True(t, p.stream.AssertType(tokenizer.NEWLINE))
+	require.True(t, p.stream.AssertType(tokenizer.DASH))
 	require.Empty(t, p.ast.Diagnostics)
 }
 

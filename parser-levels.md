@@ -5,18 +5,18 @@ Each branch shows direct calls. Shared routines are expanded once and marked `(s
 ```text
 Parse
 ├── readStartBound (Line)
+├── readEndBounds (Line)
 └── parseDiagramStatement
-    ├── readEndBounds (Line)
     ├── parseStyleBlock
     │   └── parseStyleStatement
-    │       ├── parseDirectiveL (see below)
+    │       ├── parseDirective (see below)
     │       ├── parseStyleRule
     │       │   ├── parseStyleSelectors
     │       │   └── parseStyleStatement (recursive)
     │       └── parseStyleDeclaration
     ├── parseCommonPrefix
-    │   ├── parseDirectiveL (Line)
-    │   │   └── parseIncludeDirectiveL (Line)
+    │   ├── parseDirective (Line)
+    │   │   └── parseIncludeDirective (Line)
     │   ├── parseEntity
     │   │   ├── parseEntityHeader
     │   │   │   ├── setAliasAndName
@@ -52,12 +52,11 @@ Parse
     ├── parseSkinparamRoot
     │   └── parseSkinparamStatement
     │       ├── parseSkinparamBlockMembers
-    │       │   ├── parseDirective
-    │       │   │   └── parseIncludeDirective
+    │       │   ├── parseDirective (see above)
     │       │   └── parseSkinparamStatement (recursive)
     │       └── parseSkinparamTarget
     │           └── tryParseStereotype (see above)
-    ├── parseLayoutStatement
+    ├── parseLayoutStatement (LineFeed)
     │   └── parseLayoutAlignmentToken
     ├── parseScale (Line)
     └── parseCommonKeyword
@@ -91,8 +90,21 @@ Parse
             └── parseNoteBody
 ```
 
+## Statement boundaries
+
+- [EmitLine](pkg/stream/line.go) consumes the terminator. `Line.Span` and
+  `Line.Raw` start at the first raw token and include the original line ending.
+  Leading whitespace is skipped. Layout bodies use a single source slice
+  between the opener and closer to preserve indentation. Use
+  `tokenizer.TokenSliceSpan(l.Tokens)` for syntax metadata.
+- A whole-line procedure checks `AssertEnd()` or consumes the remaining text.
+  Complete statements consume their terminating newline and leave EOF pending.
+- [Recovery](pkg/parser/syncs.go) stops before enclosing markers. A recovered
+  statement retains its full syntax span; its diagnostic can select a smaller
+  source region. See [trivia ownership](docs/parser-trivia.md).
+
 ## Leaf-first starting points
 
 - Members: `parseEntity` checks for a separator before calling `parseFieldOrMethod`. Inline members share the same line reader and field or method parser.
-- Directives: `parseIncludeDirective` / `parseIncludeDirectiveL` → `parseDirective` / `parseDirectiveL`. Style rules use detached lines; skinparam uses the stream.
+- Directives: `parseDirective` calls `parseIncludeDirective`. Style and skinparam detach fragments at their own boundaries.
 - Styles: `parseColorExpr` and `parseStereotypeSpotColor` before the routines that assemble styles.

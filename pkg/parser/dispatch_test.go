@@ -10,37 +10,6 @@ import (
 	"yur4uwe/pac/pkg/tokenizer"
 )
 
-func TestPeekNonEmptyLineDoesNotCommit(t *testing.T) {
-	for _, suffix := range []string{"", "}", "@enduml", "package P {\n' child\nclass Foo ' tail\n}", "package P {\n!bogus\nclass Next\n}"} {
-		input := "\n' leading\n\n" + suffix
-		parse := func(peeks int) *ast.Diagram {
-			p := NewParser(dialect.NewGoDialect())
-			p.stream = stream.NewTokenStream(input)
-			first := p.stream.PeekRawTokenAt(0)
-			for range peeks {
-				l := p.PeekNonEmptyLine()
-				require.Equal(t, suffix == "", l.IsEmpty())
-				require.Equal(t, first, p.stream.PeekRawTokenAt(0))
-				require.Empty(t, p.stream.DumpCollectedTrivia())
-				require.Empty(t, p.ast.Diagnostics)
-			}
-			p.skipBlankLines()
-			tok := p.stream.PeekAt(0)
-			if suffix == "" || suffix == "}" || suffix == "@enduml" {
-				require.Equal(t, uint(len("\n' leading\n\n")), tok.Span.Start.Offset)
-				return p.ast
-			}
-			stmt, err := p.parseContainer()
-			require.NoError(t, err)
-			p.ast.Statements = append(p.ast.Statements, stmt)
-			return p.ast
-		}
-		want := parse(0)
-		require.Equal(t, want, parse(1))
-		require.Equal(t, want, parse(3))
-	}
-}
-
 func TestSharedStatementDispatch(t *testing.T) {
 	const body = `!include common.puml
 +class Foo
@@ -104,7 +73,7 @@ func TestQualifiedNameCursors(t *testing.T) {
 		{"pkg::", "::", "pkg", tokenizer.COLON},
 	} {
 		t.Run(tc.input+" separator "+tc.separator, func(t *testing.T) {
-			l := LineFromText(tc.input)
+			l, _ := stream.NewTokenStream(tc.input).EmitLine()
 			for _, c := range []tokenCursor{stream.NewTokenStream(tc.input), &l} {
 				ref := parseQualifiedName(c, tc.separator)
 				require.Equal(t, tc.name, ref.EntityName())
@@ -148,7 +117,7 @@ func TestRejectedPrefixLeavesKeywordPending(t *testing.T) {
 }
 
 func TestRecoveryLeavesEnclosingMarker(t *testing.T) {
-	for _, input := range []string{"package P {\nclass }", "sprite $foo {\nAB", "sprite $foo <svg>", "title"} {
+	for _, input := range []string{"package P {\nclass }", "package P {\nclass A {} }", "sprite $foo {\nAB", "sprite $foo <svg>", "title"} {
 		p := NewParser(dialect.NewGoDialect())
 		diag, err := p.Parse("@startuml\n" + input + "\n@enduml")
 		require.Error(t, err)

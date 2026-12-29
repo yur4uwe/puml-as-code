@@ -27,6 +27,8 @@ func NewTokenStream(input string) *TokenStream {
 	}
 }
 
+// DumpCollectedTrivia returns and clears comments collected by Emit and
+// EmitCommentToks since the last drain. It does not advance the token cursor.
 func (ts *TokenStream) DumpCollectedTrivia() []tokenizer.Token {
 	defer func() {
 		ts.collectedTrivia = nil

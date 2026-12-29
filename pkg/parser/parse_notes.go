@@ -40,7 +40,6 @@ func (p *Parser) parseNote() (stmt ast.Statement, err error) {
 		if err := p.parseInlineIdentNote(note); err != nil {
 			return nil, err
 		}
-		return note, nil
 	case tokenizer.IDENTIFIER:
 		class := keyword.Classify(tok.Literal)
 		switch class {
@@ -59,12 +58,14 @@ func (p *Parser) parseNote() (stmt ast.Statement, err error) {
 		default:
 			return nil, NewParserErrorf(tok, "expected direction (left, right etc.), position or alias (as) after 'note', got %s", class.String())
 		}
+		if err := p.parseNoteBody(note); err != nil {
+			return nil, err
+		}
 	default:
 		return nil, NewParserError(tok, "unexpected token in note definition")
 	}
-	if err := p.parseNoteBody(note); err != nil {
-		return nil, err
-	}
+	p.stream.EmitCommentToks()
+	p.stream.TryConsumeType(tokenizer.NEWLINE)
 	return note, nil
 }
 

@@ -603,15 +603,9 @@ func TestParseEntity_Recovery(t *testing.T) {
 
 			testutil.SemanticEqual(t, tc.want, got)
 
-			// Verify the parser restored its state to the opening brace or newline
 			if tc.bs == expectBlockUnclosed {
 				require.True(t, p.stream.AssertType(tokenizer.EOF), "expected stream to reach EOF on unclosed block")
 			} else {
-				// The stream should now be positioned at the newline separating statements.
-				require.Equal(t, tokenizer.NEWLINE, p.stream.PeekAt(0).Type, "expected next token to be NEWLINE after recovery")
-
-				// Consume newline and verify the subsequent statement parses cleanly
-				p.stream.Emit()
 				nextTok := p.stream.PeekAt(0)
 				require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
 				nextEnt, err := p.parseEntity()
@@ -751,7 +745,7 @@ func TestParseFieldOrMethod(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			l := LineFromText(tc.input)
+			l, _ := stream.NewTokenStream(tc.input).EmitLine()
 			entryTok := l.Peek()
 			require.Equal(t, tc.entryType, entryTok.Type)
 			if entryTok.Type == tokenizer.IDENTIFIER {
@@ -980,7 +974,8 @@ func TestParseInlineMember(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			var diagnostics ast.DiagnosticList
-			member := parseInlineMember(LineFromText(tc.input), ".", dialect.NewGoDialect(), &diagnostics)
+			l, _ := stream.NewTokenStream(tc.input).EmitLine()
+			member := parseInlineMember(l, ".", dialect.NewGoDialect(), &diagnostics)
 			require.Empty(t, diagnostics)
 			require.Equal(t, tc.wantTargetName, member.Target.EntityName(), "expected entity %q but got %q", tc.wantTargetName, member.Target.EntityName())
 			if tc.wantMethod {
@@ -1034,7 +1029,8 @@ func TestParseInlineMember_Errors(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			var diagnostics ast.DiagnosticList
-			im := parseInlineMember(LineFromText(tc.input), ".", dialect.NewGoDialect(), &diagnostics)
+			l, _ := stream.NewTokenStream(tc.input).EmitLine()
+			im := parseInlineMember(l, ".", dialect.NewGoDialect(), &diagnostics)
 			require.Equal(t, "Foo", im.Target.EntityName())
 			require.Nil(t, im.Member)
 			require.Len(t, diagnostics, 1)
@@ -1062,11 +1058,7 @@ func TestParseInlineMember_Recovery(t *testing.T) {
 		require.True(t, p.ast.HasErrors(), "expected parser to record diagnostics on bad syntax")
 		require.Len(t, p.ast.Diagnostics, 1)
 
-		// The stream should now be positioned at the newline separating statements.
-		require.Equal(t, tokenizer.NEWLINE, p.stream.PeekAt(0).Type, "expected next token to be NEWLINE after recovery")
-
-		// Consume newline and verify the subsequent statement parses cleanly
-		p.stream.Emit()
+		require.Equal(t, "ValidB", p.stream.PeekAt(0).Literal)
 		stmt, err = p.parseDiagramStatement()
 		require.NoError(t, err)
 		imB := stmt.(*ast.InlineMember)
@@ -1126,11 +1118,6 @@ func TestParseInlineMember_Recovery(t *testing.T) {
 		require.True(t, p.ast.HasErrors(), "expected parser to record diagnostics on bad syntax")
 		require.Len(t, p.ast.Diagnostics, 1)
 
-		// The stream should now be positioned at the newline separating statements.
-		require.Equal(t, tokenizer.NEWLINE, p.stream.PeekAt(0).Type, "expected next token to be NEWLINE after recovery")
-
-		// Consume newline and verify the subsequent statement parses cleanly
-		p.stream.Emit()
 		nextTok := p.stream.PeekAt(0)
 		require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
 		nextEnt, err := p.parseEntity()
@@ -1153,11 +1140,6 @@ func TestParseInlineMember_Recovery(t *testing.T) {
 		require.True(t, p.ast.HasErrors(), "expected parser to record diagnostics on bad syntax")
 		require.Len(t, p.ast.Diagnostics, 1)
 
-		// The stream should now be positioned at the newline separating statements.
-		require.Equal(t, tokenizer.NEWLINE, p.stream.PeekAt(0).Type, "expected next token to be NEWLINE after recovery")
-
-		// Consume newline and verify the subsequent statement parses cleanly
-		p.stream.Emit()
 		nextTok := p.stream.PeekAt(0)
 		require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
 		nextEnt, err := p.parseEntity()

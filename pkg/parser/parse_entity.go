@@ -239,12 +239,14 @@ func (p *Parser) parseEntity() (*ast.Entity, error) {
 	}
 	ent := &ast.Entity{Kind: p.mapTokenToEntityKind(p.stream.Emit()), Visibility: vis}
 	if err := p.parseEntityHeader(ent); err != nil {
-		p.syncToLineOrBlockEnd()
+		syncToLineOrBlockEnd(p.stream)
 		return nil, err
 	}
 	lbraceTok, ok := p.stream.TryConsumeType(tokenizer.LBRACE)
 	if !ok {
-		// No body, return entity as is
+		if err := consumeStatementEnd(p.stream); err != nil {
+			return nil, err
+		}
 		return ent, nil
 	}
 
@@ -252,7 +254,7 @@ func (p *Parser) parseEntity() (*ast.Entity, error) {
 
 	p.stream.EmitCommentToks()
 	ent.TrailingTrivia = p.dumpTrivia()
-	if !p.atStatementEnd() {
+	if !p.stream.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF, tokenizer.RBRACE) {
 		p.recordError(p.stream.PeekAt(0), ent, "entity members must start on a new line")
 	}
 
@@ -279,7 +281,8 @@ func (p *Parser) parseEntity() (*ast.Entity, error) {
 		}
 
 		leading := p.dumpTrivia()
-		l := p.readLine()
+		l, _ := p.stream.EmitLine()
+		span, _ := tokenizer.TokenSliceSpan(l.Tokens)
 		var member ast.Member
 		if sep := tryInterpretClassSeparator(l); sep != nil {
 			member = sep
@@ -288,15 +291,18 @@ func (p *Parser) parseEntity() (*ast.Entity, error) {
 			member, err = parseFieldOrMethod(&l, p.Dialect)
 			if err != nil {
 				bad := &ast.BadMember{}
-				bad.Diagnostic = p.ast.RecordError(err, l.Span, bad)
+				bad.Diagnostic = p.ast.RecordError(err, span, bad)
 				member = bad
 			}
 		}
-		member.SetMetadata(l.Span, leading, p.dumpTrivia())
+		member.SetMetadata(span, leading, p.dumpTrivia())
 		ent.Members = append(ent.Members, member)
-		// Recover at a misplaced closing brace already consumed by readLine.
+		// Recover at a misplaced closing brace already consumed by EmitLine.
 		if l.AssertType(tokenizer.RBRACE) {
-			ent.RBrace = l.Peek().Span.Start
+			ent.RBrace = l.Emit().Span.Start
+			if !l.AssertEnd() {
+				return nil, NewParserError(l.Peek(), "unexpected trailing tokens")
+			}
 			return ent, nil
 		}
 	}
@@ -306,6 +312,9 @@ func (p *Parser) parseEntity() (*ast.Entity, error) {
 		return ent, nil
 	}
 	ent.RBrace = rbraceTok.Span.Start
+	if err := consumeStatementEnd(p.stream); err != nil {
+		return nil, err
+	}
 
 	return ent, nil
 }

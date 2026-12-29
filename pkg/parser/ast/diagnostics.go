@@ -3,6 +3,7 @@ package ast
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"yur4uwe/pac/pkg/tokenizer"
 )
@@ -51,7 +52,11 @@ func (dl DiagnosticList) Error() string {
 	case 1:
 		return dl[0].Error()
 	default:
-		return fmt.Sprintf("%s (and %d more errors)", dl[0].Error(), len(dl)-1)
+		var sb strings.Builder
+		for _, e := range dl {
+			fmt.Fprintln(&sb, e.Error())
+		}
+		return sb.String()
 	}
 }
 

@@ -11,6 +11,42 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestLayoutBody(t *testing.T) {
+	body := "\r\n  first  \r\n\t\r\n}\r\n@enduml is text\r\n  ' comment\r\nlast\r\n"
+	ts := stream.NewTokenStream("title\r\n" + body + "\r\n  end title\r\nclass A")
+	block, err := parseLayoutStatement(ts)
+	require.NoError(t, err)
+	require.Equal(t, body, block.Text)
+	require.Equal(t, "class", ts.PeekAt(0).Literal)
+
+	ts = stream.NewTokenStream("legend top\n  endlegend")
+	block, err = parseLayoutStatement(ts)
+	require.NoError(t, err)
+	require.Empty(t, block.Text)
+}
+
+func TestLayoutBoundary(t *testing.T) {
+	for _, marker := range []string{"@enduml", "@enddef"} {
+		ts := stream.NewTokenStream("legend\n  text\n  " + marker + "\n@startuml\n")
+		_, err := parseLayoutStatement(ts)
+		require.ErrorIs(t, err, ast.ErrUnclosedBlock)
+		require.ErrorContains(t, err, "expected end legend before "+marker)
+		line, ok := ts.PeekLine()
+		require.True(t, ok)
+		require.Equal(t, marker+"\n", line.Raw)
+	}
+}
+
+func TestLayoutUnclosedPackage(t *testing.T) {
+	p := NewParser(dialect.NewGoDialect())
+	diag, err := p.Parse("@startuml\npackage P {\nlegend\ntext\n}\n@enduml\n")
+	require.Error(t, err)
+	require.Len(t, diag.Diagnostics, 2)
+	require.Contains(t, diag.Diagnostics[0].Message, "unclosed legend")
+	require.Contains(t, diag.Diagnostics[1].Message, "unclosed package")
+	require.IsType(t, &ast.DiagramBound{}, diag.Statements[len(diag.Statements)-1])
+}
+
 func TestParseLayoutDirectives(t *testing.T) {
 	newParser := func(input string) *Parser {
 		return &Parser{
@@ -50,8 +86,7 @@ func TestParseLayoutDirectives(t *testing.T) {
 
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
-				p := newParser(tc.input)
-				tb, err := p.parseLayoutStatement()
+				tb, err := parseLayoutStatement(stream.NewTokenStream(tc.input))
 				require.NoError(t, err)
 				require.NotNil(t, tb)
 				require.Equal(t, tc.expected.Kind, tb.Kind)
@@ -92,8 +127,7 @@ func TestParseLayoutDirectives(t *testing.T) {
 
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
-				p := newParser(tc.input)
-				tb, err := p.parseLayoutStatement()
+				tb, err := parseLayoutStatement(stream.NewTokenStream(tc.input))
 				require.NoError(t, err)
 				require.NotNil(t, tb)
 				require.Equal(t, tc.expected.Kind, tb.Kind)
@@ -139,8 +173,7 @@ func TestParseLayoutDirectives(t *testing.T) {
 
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
-				p := newParser(tc.input)
-				tb, err := p.parseLayoutStatement()
+				tb, err := parseLayoutStatement(stream.NewTokenStream(tc.input))
 				require.NoError(t, err)
 				require.NoError(t, err)
 				require.NotNil(t, tb)
@@ -192,8 +225,7 @@ func TestParseLayoutDirectives(t *testing.T) {
 
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
-				p := newParser(tc.input)
-				tb, err := p.parseLayoutStatement()
+				tb, err := parseLayoutStatement(stream.NewTokenStream(tc.input))
 				require.NoError(t, err)
 				require.NoError(t, err)
 				require.NotNil(t, tb)
@@ -208,8 +240,7 @@ func TestParseLayoutDirectives(t *testing.T) {
 	t.Run("caption single line and block", func(t *testing.T) {
 		t.Run("single line caption", func(t *testing.T) {
 			input := "caption My Great Diagram\n"
-			p := newParser(input)
-			tb, err := p.parseLayoutStatement()
+			tb, err := parseLayoutStatement(stream.NewTokenStream(input))
 			require.NoError(t, err)
 			require.NotNil(t, tb)
 			require.Equal(t, ast.BlockCaption, tb.Kind)
@@ -218,8 +249,7 @@ func TestParseLayoutDirectives(t *testing.T) {
 
 		t.Run("block caption", func(t *testing.T) {
 			input := "caption\n  Line 1\n  Line 2\nend caption\n"
-			p := newParser(input)
-			tb, err := p.parseLayoutStatement()
+			tb, err := parseLayoutStatement(stream.NewTokenStream(input))
 			require.NoError(t, err)
 			require.NotNil(t, tb)
 			require.Equal(t, ast.BlockCaption, tb.Kind)
@@ -231,9 +261,9 @@ func TestParseLayoutDirectives(t *testing.T) {
 		t.Run("single line title", func(t *testing.T) {
 			input := "title My Great Diagram\n"
 			p := newParser(input)
-			tb, err := p.parseLayoutStatement()
+			stmt, err := p.parseDiagramStatement()
 			require.NoError(t, err)
-			require.NotNil(t, tb)
+			tb := stmt.(*ast.TextBlock)
 			require.Equal(t, "My Great Diagram", p.ast.Title)
 			require.Equal(t, ast.BlockTitle, tb.Kind)
 			require.Equal(t, "My Great Diagram", tb.Text)
@@ -242,9 +272,9 @@ func TestParseLayoutDirectives(t *testing.T) {
 		t.Run("block title", func(t *testing.T) {
 			input := "title\n  Line 1\n  Line 2\nend title\n"
 			p := newParser(input)
-			tb, err := p.parseLayoutStatement()
+			stmt, err := p.parseDiagramStatement()
 			require.NoError(t, err)
-			require.NotNil(t, tb)
+			tb := stmt.(*ast.TextBlock)
 			require.Equal(t, "  Line 1\n  Line 2", p.ast.Title)
 			require.Equal(t, ast.BlockTitle, tb.Kind)
 			require.Equal(t, "  Line 1\n  Line 2", tb.Text)
@@ -377,12 +407,7 @@ func TestParseLayoutDirectives_Errors(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{
-				stream:  stream.NewTokenStream(tc.input),
-				Dialect: dialect.NewGoDialect(),
-				ast:     &ast.Diagram{},
-			}
-			tb, err := p.parseLayoutStatement()
+			tb, err := parseLayoutStatement(stream.NewTokenStream(tc.input))
 			require.Nil(t, tb)
 			require.Error(t, err)
 			require.Contains(t, err.Error(), tc.errContains)

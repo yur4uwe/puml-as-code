@@ -11,12 +11,14 @@ import (
 
 func parseSprite(ts *stream.TokenStream) (*ast.Sprite, error) {
 	if tok, ok := ts.TryConsume(ident("sprite")); !ok {
+		syncToLineOrBlockEnd(ts)
 		return nil, NewParserErrorf(tok, "expected 'sprite' keyword, got: %s(%s)", tok.Type, tok.Literal)
 	}
 
 	dollar, prefixed := ts.TryConsumeType(tokenizer.DOLLAR)
 	name, ok := ts.TryConsumeType(tokenizer.IDENTIFIER)
 	if !ok {
+		syncToLineOrBlockEnd(ts)
 		return nil, NewParserErrorf(name, "expected identifier for a sprite, got: %s(%s)", name.Type, name.Literal)
 	}
 	sprite := &ast.Sprite{Name: ast.IdentFromToken(name)}
@@ -37,6 +39,10 @@ func parseSprite(ts *stream.TokenStream) (*ast.Sprite, error) {
 		err = NewParserErrorf(nextTok, "unexpected token in sprite body parsing, expected any of: '<', '[' or '{', got: %s(%s)", nextTok.Type, nextTok.Literal)
 	}
 	if err != nil {
+		syncToLineOrBlockEnd(ts)
+		return nil, err
+	}
+	if err := consumeStatementEnd(ts); err != nil {
 		return nil, err
 	}
 

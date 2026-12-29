@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/stream"
-	"yur4uwe/pac/pkg/tokenizer"
 )
 
 func newParserForTest(input string) *Parser {
@@ -17,7 +16,7 @@ func newParserForTest(input string) *Parser {
 }
 
 func TestTryReadModifier(t *testing.T) {
-	l := LineFromText("{abstract} {static} class")
+	l, _ := stream.NewTokenStream("{abstract} {static} class").EmitLine()
 
 	mod, err := tryReadModifier(&l)
 	require.NoError(t, err)
@@ -108,7 +107,8 @@ func TestTryInterpretClassSeparator(t *testing.T) {
 		{"--- Public -- Methods ---", '-', 6, "Public -- Methods"},
 	} {
 		t.Run(tc.input, func(t *testing.T) {
-			sep := tryInterpretClassSeparator(LineFromText(tc.input))
+			l, _ := stream.NewTokenStream(tc.input).EmitLine()
+			sep := tryInterpretClassSeparator(l)
 			require.NotNil(t, sep)
 			require.Equal(t, tc.mark, sep.Type)
 			require.Equal(t, tc.count, sep.TypeCount)
@@ -222,8 +222,8 @@ func TestReadDiagramBounds(t *testing.T) {
 
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
-			p := newParserForTest(tc.input)
-			l := p.EmitNonEmptyLine()
+			ts := stream.NewTokenStream(tc.input)
+			l, _ := ts.EmitLine()
 			b, err := readStartBound(&l)
 			if tc.expectError {
 				require.Error(t, err)
@@ -255,14 +255,38 @@ func TestReadDiagramBounds(t *testing.T) {
 				require.Equal(t, tc.expectedParams, b.Params)
 			}
 
-			p.stream.TryConsumeType(tokenizer.NEWLINE)
-			l = p.EmitNonEmptyLine()
+			l, _ = ts.EmitLine()
 			b, err = readEndBounds(&l)
 			require.NoError(t, err)
 			require.False(t, b.IsStart)
 			require.Equal(t, tc.expectedType, b.Type)
 		})
 	}
+}
+
+func TestUnclosedBounds(t *testing.T) {
+	for _, tc := range []struct{ input, message string }{
+		{"@startuml(id=example", "expected closing parenthesis in diagram bounds"},
+		{"@startuml(id=(nested)\n", "expected closing parenthesis in diagram bounds"},
+		{"@startuml{file", "unexpected EOF or newline"},
+		{"@startuml{file,caption", "unexpected EOF or newline"},
+		{"@startuml{file,key=value", "expected } at end of diagram bounds options"},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			l, _ := stream.NewTokenStream(tc.input).EmitLine()
+			bound, err := readStartBound(&l)
+			require.EqualError(t, err, tc.message)
+			require.Nil(t, bound)
+		})
+	}
+}
+
+func TestStartBoundConsumesTrailingName(t *testing.T) {
+	l, _ := stream.NewTokenStream("@startuml(id=example) First  diagram").EmitLine()
+	bound, err := readStartBound(&l)
+	require.NoError(t, err)
+	require.Equal(t, "First  diagram", bound.TrailingName)
+	require.True(t, l.AssertEnd())
 }
 
 func TestParseColorExpr(t *testing.T) {

@@ -172,7 +172,7 @@ func (p *Parser) tryReadGeneric() (string, tokenizer.SourceSpan, error) {
 	return p.stream.SliceInputEnclosingTokens(toks...), span, nil
 }
 
-func tryReadModifier(l *Line) (string, error) {
+func tryReadModifier(l *stream.Line) (string, error) {
 	if _, ok := l.TryConsumeType(tokenizer.LBRACE); !ok {
 		return "", stream.ErrStartMarkerNotFound
 	}
@@ -183,7 +183,7 @@ func tryReadModifier(l *Line) (string, error) {
 	return l.SliceInputEnclosingTokens(toks...), nil
 }
 
-func tryInterpretClassSeparator(l Line) *ast.ClassSeparator {
+func tryInterpretClassSeparator(l stream.Line) *ast.ClassSeparator {
 	var sepChar rune
 	sepTok := l.Peek()
 	sepTokType := sepTok.Type
@@ -200,7 +200,7 @@ func tryInterpretClassSeparator(l Line) *ast.ClassSeparator {
 		return nil
 	}
 
-	toks := l.Tokens[l.cursor:]
+	toks := l.Tokens[l.Cursor:]
 	if len(toks) < 2 {
 		return nil
 	}

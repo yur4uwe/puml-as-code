@@ -6,10 +6,18 @@ import (
 
 	"yur4uwe/pac/internal/testutil"
 	"yur4uwe/pac/pkg/parser/ast"
-	"yur4uwe/pac/pkg/tokenizer"
+	"yur4uwe/pac/pkg/stream"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestVisibilityConsumesTarget(t *testing.T) {
+	l, _ := stream.NewTokenStream("hide empty  members").EmitLine()
+	cmd, err := parseVisibilityCommand(&l)
+	require.NoError(t, err)
+	require.Equal(t, "empty  members", cmd.Target)
+	require.True(t, l.AssertEnd())
+}
 
 func TestScaleErrorPreservesNextStatement(t *testing.T) {
 	for _, input := range []string{
@@ -24,8 +32,7 @@ func TestScaleErrorPreservesNextStatement(t *testing.T) {
 			if i := strings.IndexByte(input, '?'); i >= 0 {
 				require.Equal(t, uint(i), err.(ParserError).Span.Start.Offset)
 			}
-			require.True(t, p.stream.AssertType(tokenizer.NEWLINE))
-			p.skipBlankLines()
+			require.Equal(t, "class", p.stream.PeekAt(0).Literal)
 			next, err := p.parseDiagramStatement()
 			require.NoError(t, err)
 			require.Equal(t, "Next", next.(*ast.Entity).Identifier.EntityName())
@@ -140,10 +147,10 @@ func TestParseScaleCommand_Valid(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			l := LineFromText(tc.input)
+			l, _ := stream.NewTokenStream(tc.input).EmitLine()
 			got, err := parseScale(l)
 			require.NoError(t, err)
-			require.Zero(t, l.cursor)
+			require.Zero(t, l.Cursor)
 			testutil.SemanticEqual(t, tc.want, got)
 		})
 	}
@@ -183,11 +190,11 @@ func TestParseScaleCommand_Errors(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			l := LineFromText(tc.input)
+			l, _ := stream.NewTokenStream(tc.input).EmitLine()
 			got, err := parseScale(l)
 			require.Error(t, err)
 			require.Nil(t, got)
-			require.Zero(t, l.cursor)
+			require.Zero(t, l.Cursor)
 		})
 	}
 }

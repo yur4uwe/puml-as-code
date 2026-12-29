@@ -4,11 +4,12 @@ import (
 	"strings"
 
 	"yur4uwe/pac/pkg/parser/ast"
+	"yur4uwe/pac/pkg/stream"
 	"yur4uwe/pac/pkg/tokenizer"
 	"yur4uwe/pac/pkg/tokenizer/keyword"
 )
 
-func parseVisibilityCommand(l *Line) (*ast.VisibilityCommand, error) {
+func parseVisibilityCommand(l *stream.Line) (*ast.VisibilityCommand, error) {
 	cmd := &ast.VisibilityCommand{}
 	blameTok := l.Emit()
 	switch keyword.Classify(blameTok.Literal) {
@@ -23,14 +24,14 @@ func parseVisibilityCommand(l *Line) (*ast.VisibilityCommand, error) {
 	default:
 		panic("visibility command: unreachable")
 	}
-	if l.Remaining() == 0 {
+	if l.AssertEnd() {
 		return nil, NewParserError(blameTok, "empty target for visibility command")
 	}
-	cmd.Target = l.StringifyRemaining()
+	cmd.Target = l.ConsumeRemainingText()
 	return cmd, nil
 }
 
-func parseDiagDirection(l *Line) (*ast.DirectionCommand, error) {
+func parseDiagDirection(l *stream.Line) (*ast.DirectionCommand, error) {
 	var to string
 	cmd := &ast.DirectionCommand{}
 
@@ -56,7 +57,7 @@ func parseDiagDirection(l *Line) (*ast.DirectionCommand, error) {
 		return nil, NewParserError(l.Peek(), "Unexpected diagram direction modifier")
 	}
 
-	if l.Remaining() > 0 {
+	if !l.AssertEnd() {
 		return nil, NewParserError(l.Peek(), "Unexpected tokens after direction command")
 	}
 
@@ -67,7 +68,7 @@ func isDecimalInt(s string) bool {
 	return s != "" && strings.Trim(s, "0123456789") == ""
 }
 
-func extractScaleTokens(l *Line) (lhs, sep, rhs string, err error) {
+func extractScaleTokens(l *stream.Line) (lhs, sep, rhs string, err error) {
 	first := l.Emit()
 	switch first.Type {
 	case tokenizer.DOT:
@@ -113,7 +114,7 @@ func extractScaleTokens(l *Line) (lhs, sep, rhs string, err error) {
 	return lhs, sep, rhs, nil
 }
 
-func parseScale(l Line) (*ast.ScaleCommand, error) {
+func parseScale(l stream.Line) (*ast.ScaleCommand, error) {
 	l.Emit() // scale
 	_, isMax := l.TryConsumeIdent("max")
 	first := l.Peek()
@@ -152,7 +153,7 @@ func parseScale(l Line) (*ast.ScaleCommand, error) {
 	return &ast.ScaleCommand{IsMax: isMax, Lhs: lhs, Sep: sep, Rhs: rhs, Unit: unit}, nil
 }
 
-func parseSetCommand(l Line) (*ast.SetCommand, error) {
+func parseSetCommand(l stream.Line) (*ast.SetCommand, error) {
 	if _, ok := l.TryConsumeIdent("set"); !ok {
 		return nil, NewParserError(l.Peek(), "expected 'set' identifier")
 	}
@@ -160,11 +161,11 @@ func parseSetCommand(l Line) (*ast.SetCommand, error) {
 	if !ok {
 		return nil, NewParserError(l.Peek(), "expected identifier after set")
 	}
-	if l.Remaining() == 0 {
+	if l.AssertEnd() {
 		return nil, NewParserError(keyTok, "empty value for set command")
 	}
 
-	dirVal := l.StringifyRemaining()
+	dirVal := l.ConsumeRemainingText()
 
 	return &ast.SetCommand{
 		Key:   keyTok.Literal,
@@ -187,26 +188,26 @@ func parseLayoutAlignmentToken(tok tokenizer.Token, blockKind ast.TextBlockKind)
 	}
 }
 
-func (p *Parser) parseLayoutStatement() (block *ast.TextBlock, err error) {
-	defer p.syncOnError(&err)
-	first := p.stream.Emit()
+func parseLayoutStatement(feed LineFeed) (*ast.TextBlock, error) {
+	l, _ := feed.EmitLine()
+	first := l.Emit()
 	kwTok := first
 	hasAlignment := keyword.Classify(first.Literal) == keyword.Direction
 	if hasAlignment {
-		switch keyword.Classify(p.stream.PeekAt(0).Literal) {
+		switch keyword.Classify(l.Peek().Literal) {
 		case keyword.Header, keyword.Footer, keyword.Legend, keyword.Title, keyword.Caption:
-			kwTok = p.stream.Emit()
+			kwTok = l.Emit()
 		default:
 			return nil, NewParserError(first, "Unexpected token after direction")
 		}
 	}
-	blockKind := mapKwTokToTextBlockKind(keyword.Classify(kwTok.Literal))
-	block = &ast.TextBlock{Kind: blockKind}
+	kind := mapKwTokToTextBlockKind(keyword.Classify(kwTok.Literal))
+	block := &ast.TextBlock{Kind: kind}
 	if hasAlignment {
-		if blockKind == ast.BlockTitle || blockKind == ast.BlockCaption {
+		if kind == ast.BlockTitle || kind == ast.BlockCaption {
 			return nil, NewParserError(first, "title and caption alignment are not supported")
 		}
-		h, v, ok := parseLayoutAlignmentToken(first, blockKind)
+		h, v, ok := parseLayoutAlignmentToken(first, kind)
 		if !ok {
 			if v != "" {
 				return nil, NewParserError(first, "Vertical alignment only supported for legend")
@@ -217,50 +218,49 @@ func (p *Parser) parseLayoutStatement() (block *ast.TextBlock, err error) {
 		block.VerticalAlignment = v
 	}
 
-	// Consume any trailing alignment modifiers on the opener line (e.g. "legend top left", "header center")
-	for !p.stream.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF) {
-		peekTok := p.stream.PeekAt(0)
-		h, v, isAlign := parseLayoutAlignmentToken(peekTok, blockKind)
-		if !isAlign {
+	for kind != ast.BlockTitle && kind != ast.BlockCaption && !l.AssertEnd() {
+		tok := l.Peek()
+		h, v, ok := parseLayoutAlignmentToken(tok, kind)
+		if !ok {
 			break
-		}
-		if blockKind == ast.BlockTitle || blockKind == ast.BlockCaption {
-			break // For them, any tokens on the same line are text
 		}
 		if h != "" {
 			if block.HorizontalAlignment != "" {
-				return nil, NewParserError(peekTok, "Horizontal alignment already set")
+				return nil, NewParserError(tok, "Horizontal alignment already set")
 			}
 			block.HorizontalAlignment = h
-		} else if v != "" {
+		} else {
 			if block.VerticalAlignment != "" {
-				return nil, NewParserError(peekTok, "Vertical alignment already set")
+				return nil, NewParserError(tok, "Vertical alignment already set")
 			}
 			block.VerticalAlignment = v
 		}
-		p.stream.Emit()
+		l.Emit()
+	}
+	if !l.AssertEnd() {
+		block.Text = l.ConsumeRemainingText()
+		return block, nil
 	}
 
-	lineContentToks := p.stream.ConsumeUntilType(tokenizer.NEWLINE)
-
-	var body string
-	if len(lineContentToks) == 0 {
-		// --- MULTI-LINE BLOCK FORM ---
-		if !p.stream.HasCloserBeforeBoundary("end", kwTok.Literal) {
-			return nil, WrapParserError(kwTok, ast.NewUnclosedBlockError(kwTok.Literal, "end "+kwTok.Literal))
+	closer := "end " + kwTok.Literal
+	start := l.Span.End.Offset
+	end := start
+	for {
+		line, ok := feed.PeekLine()
+		if !ok {
+			return nil, WrapParserError(kwTok, ast.NewUnclosedBlockError(kwTok.Literal, closer))
 		}
-		body, err = p.stream.ConsumeTextBlock("end", kwTok.Literal)
-		if err != nil {
-			return nil, WrapParserError(kwTok, ast.NewUnclosedBlockError(kwTok.Literal, "end "+kwTok.Literal))
+		if len(line.Tokens) == 2 && isEndMarker(&line) {
+			marker := "@" + line.Tokens[1].Literal
+			err := ast.NewUnclosedBlockError(kwTok.Literal, closer)
+			return nil, NewParserErrorf(kwTok, "%w before %s; a standalone %s ends the diagram", err, marker, marker)
 		}
-	} else {
-		// --- SINGLE-LINE INLINE FORM ---
-		body = p.stream.SliceInputEnclosingTokens(lineContentToks...)
+		feed.EmitLine()
+		if tokenizer.MatchTokenLine(line.Tokens, closer) {
+			body := feed.SliceInput(start, end)
+			block.Text = strings.TrimSuffix(strings.TrimSuffix(body, "\n"), "\r")
+			return block, nil
+		}
+		end = line.Span.End.Offset
 	}
-
-	block.Text = body
-	if blockKind == ast.BlockTitle {
-		p.ast.Title = block.Text
-	}
-	return block, nil
 }

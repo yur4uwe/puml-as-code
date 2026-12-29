@@ -8,7 +8,6 @@ import (
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/parser/dialect"
 	"yur4uwe/pac/pkg/stream"
-	"yur4uwe/pac/pkg/tokenizer"
 	"yur4uwe/pac/pkg/tokenizer/keyword"
 )
 
@@ -658,11 +657,6 @@ func TestParseNote_Recovery(t *testing.T) {
 
 			if tc.bs == expectMultilineUnclosed {
 				return
-			}
-
-			if tc.bs == expectSingleLine {
-				require.Equal(t, tokenizer.NEWLINE, p.stream.PeekAt(0).Type, "expected next token to be NEWLINE after recovery")
-				p.stream.Emit() // consume newline
 			}
 
 			// Canary assertion: next token must parse cleanly as NextClass

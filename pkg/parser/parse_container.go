@@ -114,20 +114,23 @@ func (p *Parser) parseContainer() (*ast.Container, error) {
 
 	if containerClass != keyword.Together {
 		if err, _ := p.parseContainerHeader(container); err != nil {
-			p.syncToLineOrBlockEnd()
+			syncToLineOrBlockEnd(p.stream)
 			return nil, err
 		}
 	}
 
 	lbraceTok, ok := p.stream.TryConsumeType(tokenizer.LBRACE)
 	if !ok {
+		if err := consumeStatementEnd(p.stream); err != nil {
+			return nil, err
+		}
 		return container, nil
 	}
 	container.LBrace = lbraceTok.Span.Start
 
 	p.stream.EmitCommentToks()
 	container.TrailingTrivia = p.dumpTrivia()
-	if !p.atStatementEnd() {
+	if !p.stream.AssertType(tokenizer.NEWLINE) && !p.stream.AssertType(tokenizer.RBRACE) {
 		p.recordError(p.stream.PeekAt(0), container, "container statements must start on a new line")
 	}
 
@@ -148,31 +151,28 @@ func (p *Parser) parseContainer() (*ast.Container, error) {
 		stmt, err := p.parseContainerStatement()
 		span := p.span(mark)
 		if err != nil {
-			bad := &ast.BadStatement{}
-			bad.Diagnostic = p.ast.RecordError(err, span, bad)
-			stmt = bad
+			stmt = p.badStatement(err, span)
 		}
-		p.stream.EmitCommentToks()
 		stmt.SetMetadata(span, leading, p.dumpTrivia())
 		container.Statements = append(container.Statements, stmt)
-		if err == nil {
-			p.recoverTrailingTokens(&container.Statements)
-		}
 		// A detached statement may already have consumed the misplaced closer.
-		if last := p.stream.LastSemanticToken(); last.Type == tokenizer.RBRACE {
+		if last := p.stream.LastSemanticToken(); last.Type == tokenizer.RBRACE && !errors.Is(err, ast.ErrUnclosedBlock) {
+			if perr, ok := err.(ParserError); ok && perr.Span == p.stream.PeekAt(0).Span {
+				continue
+			}
 			inline, ok := stmt.(*ast.InlineMember)
 			if err != nil || (ok && inline.Member == nil) {
 				container.RBrace = last.Span.Start
 				return container, nil
 			}
 		}
-		if p.stream.AssertType(tokenizer.RBRACE) {
-			p.recordError(p.stream.PeekAt(0), container, "closing brace must start a new line")
-		}
 	}
 
 	if rbraceTok, ok := p.stream.TryConsumeType(tokenizer.RBRACE); ok {
 		container.RBrace = rbraceTok.Span.Start
+		if err := consumeStatementEnd(p.stream); err != nil {
+			return nil, err
+		}
 	}
 
 	return container, nil
@@ -219,11 +219,6 @@ func (p *Parser) parseContainerHeader(cntr *ast.Container) (error, tokenizer.Sou
 		}
 		style.Span = p.span(mark)
 		cntr.Style = style
-	}
-
-	if !p.stream.AssertAnyType(tokenizer.LBRACE, tokenizer.NEWLINE, tokenizer.EOF) && !isEndMarker(p.stream) {
-		nextTok := p.stream.PeekAt(0)
-		return NewParserError(nextTok, "unexpected token after container declaration"), nextTok.Span
 	}
 
 	return nil, span

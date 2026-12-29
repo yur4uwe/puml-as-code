@@ -7,12 +7,12 @@ import (
 	"yur4uwe/pac/pkg/tokenizer"
 )
 
-func parseFieldOrMethod(l *Line, d dialect.Dialect) (ast.Member, error) {
+func parseFieldOrMethod(l *stream.Line, d dialect.Dialect) (ast.Member, error) {
 	start := l.Peek()
 	vis := ast.VisibilityUnknown
 	var mods []string
 	var field, method, hasParen bool
-	entry := make([]tokenizer.Token, 0, l.Remaining())
+	entry := make([]tokenizer.Token, 0, len(l.Tokens)-l.Cursor)
 	for !l.AssertEnd() {
 		if l.AssertType(tokenizer.RBRACE) {
 			return nil, NewParserError(l.Peek(), "closing brace must start a new line")
@@ -55,7 +55,7 @@ func parseFieldOrMethod(l *Line, d dialect.Dialect) (ast.Member, error) {
 	return &ast.FieldDeclaration{Visibility: vis, Modifiers: mods, Field: f}, nil
 }
 
-func parseInlineMember(l Line, separator string, d dialect.Dialect, diagnostics *ast.DiagnosticList) *ast.InlineMember {
+func parseInlineMember(l stream.Line, separator string, d dialect.Dialect, diagnostics *ast.DiagnosticList) *ast.InlineMember {
 	im := &ast.InlineMember{Target: parseQualifiedName(&l, separator)}
 	if _, ok := l.TryConsumeType(tokenizer.COLON); !ok {
 		next := l.Peek()
@@ -63,7 +63,7 @@ func parseInlineMember(l Line, separator string, d dialect.Dialect, diagnostics 
 		return im
 	}
 
-	span := tokenizer.SourceSpan{Start: l.Peek().Span.Start, End: l.Span.End}
+	span := tokenizer.SourceSpan{Start: l.Peek().Span.Start, End: l.Tokens[len(l.Tokens)-1].EndPos()}
 	member, err := parseFieldOrMethod(&l, d)
 	if err != nil {
 		diagnostics.RecordError(err, span, im)

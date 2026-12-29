@@ -1,32 +1,32 @@
 package parser
 
 import (
-	"yur4uwe/pac/pkg/parser/ast"
+	"yur4uwe/pac/pkg/stream"
 	"yur4uwe/pac/pkg/tokenizer"
 )
 
-func (p *Parser) recoverTrailingTokens(statements *[]ast.Statement) {
-	if p.atStatementEnd() {
-		return
+func consumeStatementEnd(ts *stream.TokenStream) error {
+	ts.EmitCommentToks()
+	if _, ok := ts.TryConsumeType(tokenizer.NEWLINE); ok || ts.AssertType(tokenizer.EOF) {
+		return nil
 	}
-	start := p.stream.PeekAt(0).Span.Start
-	p.syncToLineOrBlockEnd()
-	span := tokenizer.SourceSpan{Start: start, End: p.stream.PeekRawTokenAt(0).Span.Start}
-	p.stream.EmitCommentToks()
-	bad := &ast.BadStatement{}
-	bad.SetMetadata(span, nil, p.dumpTrivia())
-	bad.Diagnostic = p.ast.RecordErrorMessage(span, bad, "unexpected tokens after statement")
-	*statements = append(*statements, bad)
+	if ts.AssertType(tokenizer.RBRACE) {
+		return NewParserError(ts.PeekAt(0), "closing brace must start a new line")
+	}
+	span := ts.PeekAt(0).Span
+	if !isEndMarker(ts) {
+		syncToLineOrBlockEnd(ts)
+		span.End = ts.LastSemanticToken().Span.End
+	}
+	return NewParserErrorAt(span, "unexpected trailing tokens")
 }
 
-func (p *Parser) atStatementEnd() bool {
-	return p.stream.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF, tokenizer.RBRACE) || isEndMarker(p.stream)
-}
-
-func (p *Parser) syncToLineOrBlockEnd() {
-	for !p.atStatementEnd() {
-		p.stream.Emit()
+func syncToLineOrBlockEnd(ts *stream.TokenStream) {
+	for !ts.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF, tokenizer.RBRACE) && !isEndMarker(ts) {
+		ts.Emit()
 	}
+	ts.EmitCommentToks()
+	ts.TryConsumeType(tokenizer.NEWLINE)
 }
 
 func (p *Parser) syncToBlockStart() []tokenizer.Token {
@@ -58,6 +58,6 @@ func (p *Parser) syncToNoteBody() []tokenizer.Token {
 // Stream statements own recovery. Leave closing markers for the enclosing loop.
 func (p *Parser) syncOnError(err *error) {
 	if *err != nil {
-		p.syncToLineOrBlockEnd()
+		syncToLineOrBlockEnd(p.stream)
 	}
 }

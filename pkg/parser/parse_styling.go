@@ -33,6 +33,9 @@ func parseStyleBlock(ts *stream.TokenStream, diagnostics *ast.DiagnosticList) (*
 			ts.Emit()
 			ts.Emit()
 			ts.Emit()
+			if err := consumeStatementEnd(ts); err != nil {
+				return nil, err
+			}
 			return block, nil
 		case ts.AssertType(tokenizer.EOF) || isEndMarker(ts):
 			return nil, ParserError{Err: ast.NewUnclosedBlockError("<style>", "</style>"), Span: tokenizer.SpanEnclosing(open, rangle)}
@@ -76,8 +79,8 @@ func parseStyleStatement(ts *stream.TokenStream, diagnostics *ast.DiagnosticList
 		for !atStyleStatementEnd(ts) {
 			toks = append(toks, ts.Emit())
 		}
-		line := lineFromTokens(ts, toks)
-		stmt, err = parseDirectiveL(&line)
+		line := ts.LineFromTokens(toks)
+		stmt, err = parseDirective(&line)
 	case isStyleRule(ts):
 		stmt, err = parseStyleRule(ts, diagnostics)
 	case !inRule:

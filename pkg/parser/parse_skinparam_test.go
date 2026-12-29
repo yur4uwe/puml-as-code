@@ -133,7 +133,7 @@ func TestParseSkinparam_Errors(t *testing.T) {
 			name:        "missing target after skinparam",
 			input:       "skinparam\n",
 			bs:          expectNoBlock,
-			errContains: "Expected target or parameter after skinparam",
+			errContains: "expected valid skinparam target name",
 			want:        nil,
 		},
 		{
@@ -301,8 +301,6 @@ func TestParseSkinparam_Recovery(t *testing.T) {
 				require.True(t, p.stream.AssertType(tokenizer.EOF), "expected stream to reach EOF on unclosed block")
 			} else {
 				assertBlockClosed(t, block)
-				require.Equal(t, tokenizer.NEWLINE, p.stream.PeekAt(0).Type, "expected next token to be NEWLINE after recovery")
-				p.stream.Emit()
 				nextTok := p.stream.PeekAt(0)
 				require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
 				nextEnt, err := p.parseEntity()

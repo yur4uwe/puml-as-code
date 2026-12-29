@@ -8,7 +8,6 @@ import (
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/parser/dialect"
 	"yur4uwe/pac/pkg/stream"
-	"yur4uwe/pac/pkg/tokenizer"
 
 	"github.com/stretchr/testify/require"
 )
@@ -118,7 +117,6 @@ func TestParseSprite_Canonical(t *testing.T) {
 			}
 			testutil.SemanticEqual(t, want, sprite)
 
-			require.Equal(t, tokenizer.NEWLINE, ts.Emit().Type)
 			require.Equal(t, next, ts.ReadUntilNewline())
 		})
 	}
@@ -130,18 +128,18 @@ func TestParseSprite_Recovery(t *testing.T) {
 		{literalSpriteBody, "bad  \t tokens  "},
 	} {
 		t.Run(tc.junk, func(t *testing.T) {
-			decl := "sprite $foo " + tc.body
-			input := "@startuml\n" + decl + " " + tc.junk + "\nclass AfterSprite\n@enduml"
+			decl := "sprite $foo " + tc.body + " " + tc.junk
+			input := "@startuml\n" + decl + "\nclass AfterSprite\n@enduml"
 			diag, err := NewParser(dialect.NewGoDialect()).Parse(input)
-			require.Error(t, err)
+			require.ErrorContains(t, err, "unexpected trailing tokens")
 			require.Len(t, diag.Diagnostics, 1)
-			require.Len(t, diag.Statements, 5)
-			sprite := diag.Statements[1].(*ast.Sprite)
-			require.Equal(t, decl, input[sprite.Span().Start.Offset:sprite.Span().End.Offset])
-			bad := diag.Statements[2].(*ast.BadStatement)
-			require.Equal(t, tc.junk, input[bad.Span().Start.Offset:bad.Span().End.Offset])
+			require.Len(t, diag.Statements, 4)
+			bad := diag.Statements[1].(*ast.BadStatement)
+			require.Equal(t, strings.TrimSpace(decl), input[bad.Span().Start.Offset:bad.Span().End.Offset])
 			require.Same(t, bad.Diagnostic, diag.Diagnostics[0])
-			require.IsType(t, &ast.Entity{}, diag.Statements[3])
+			span := bad.Diagnostic.Span
+			require.Equal(t, strings.TrimSpace(tc.junk), input[span.Start.Offset:span.End.Offset])
+			require.Equal(t, "AfterSprite", diag.Statements[2].(*ast.Entity).Identifier.EntityName())
 		})
 	}
 

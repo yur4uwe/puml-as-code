@@ -57,6 +57,17 @@ func WrapParserError(tok tokenizer.Token, err error) error {
 	return ParserError{Err: err, Span: tok.Span}
 }
 
+// Keep the entire statement for recovery, but highlight the offending syntax.
+func (p *Parser) badStatement(err error, span tokenizer.SourceSpan) *ast.BadStatement {
+	var perr ParserError
+	if errors.As(err, &perr) {
+		span = perr.Span
+	}
+	bad := &ast.BadStatement{}
+	bad.Diagnostic = p.ast.RecordError(err, span, bad)
+	return bad
+}
+
 // Keep the token context of a parser error while deriving its diagnostic span.
 func (p *Parser) recordError(tok tokenizer.Token, node ast.Node, message string) *ast.Diagnostic {
 	return p.ast.RecordError(NewParserError(tok, message), tok.Span, node)

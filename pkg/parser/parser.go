@@ -57,14 +57,15 @@ func (p *Parser) Parse(input string) (*ast.Diagram, error) {
 		// Initial blockNum is -1 so that the first block is 0-indexed
 		blockNum := -1
 		for {
-			l := p.EmitNonEmptyLine()
-			if l.IsEmpty() {
+			l, ok := p.stream.EmitLine()
+			if !ok {
 				if blockNum == -1 {
 					return nil, errors.New("no diagrams found")
 				}
 				return nil, fmt.Errorf("diagram block %s not found, file has %d blocks", p.TargetID, blockNum+1)
 			}
-			if !l.IsDiagramStart() {
+			if !isStartMarker(l) {
+				p.stream.DumpCollectedTrivia()
 				continue
 			}
 
@@ -75,6 +76,8 @@ func (p *Parser) Parse(input string) (*ast.Diagram, error) {
 			if err != nil {
 				return nil, err
 			}
+			span, _ := tokenizer.TokenSliceSpan(l.Tokens)
+			startBound.SetMetadata(span, nil, p.dumpTrivia())
 
 			if p.TargetID == "" {
 				break
@@ -117,24 +120,26 @@ func (p *Parser) Parse(input string) (*ast.Diagram, error) {
 
 		mark := p.mark(p.stream.PeekAt(0))
 		leading := p.dumpTrivia()
-		stmt, err := p.parseDiagramStatement()
+		closing := !p.IsBoundless && isEndMarker(p.stream)
+		var stmt ast.Statement
+		var err error
+		if closing {
+			l, _ := p.stream.EmitLine()
+			stmt, err = readEndBounds(&l)
+		} else {
+			stmt, err = p.parseDiagramStatement()
+		}
 		span := p.span(mark)
 		if err != nil {
-			bad := &ast.BadStatement{}
-			bad.Diagnostic = p.ast.RecordError(err, span, bad)
-			stmt = bad
+			stmt = p.badStatement(err, span)
 		}
-		p.stream.EmitCommentToks()
 		stmt.SetMetadata(span, leading, p.dumpTrivia())
 		p.ast.Statements = append(p.ast.Statements, stmt)
-		if endBound, ok := stmt.(*ast.DiagramBound); ok && !endBound.IsStart {
-			if endBound.Type != startBound.Type {
+		if closing {
+			if endBound, ok := stmt.(*ast.DiagramBound); ok && endBound.Type != startBound.Type {
 				p.ast.RecordErrorMessage(endBound.NodeSpan, endBound, "types of starting and ending markers don't match")
 			}
 			break
-		}
-		if err == nil {
-			p.recoverTrailingTokens(&p.ast.Statements)
 		}
 	}
 
@@ -142,11 +147,13 @@ func (p *Parser) Parse(input string) (*ast.Diagram, error) {
 		// Keep searching for the next diagram start marker
 		// User might not know about discarded blocks
 		for {
-			l := p.EmitNonEmptyLine()
-			if l.IsDiagramStart() {
-				log.Printf("warning: discarded diagram block at %s and all following blocks\n", l.Span)
+			l, ok := p.stream.EmitLine()
+			if !ok {
 				break
-			} else if l.IsEmpty() {
+			}
+			p.stream.DumpCollectedTrivia()
+			if isStartMarker(l) {
+				log.Printf("warning: discarded diagram block at %s and all following blocks\n", l.Span)
 				break
 			}
 		}
@@ -170,8 +177,8 @@ func isEntityKeyword(kw keyword.KeywordKind) bool {
 func (p *Parser) parseCommonPrefix() (ast.Statement, error) {
 	tok := p.stream.PeekAt(0)
 	if tok.Type == tokenizer.EXCLAMATION {
-		l := p.readLine()
-		return parseDirectiveL(&l)
+		l, _ := p.stream.EmitLine()
+		return parseDirective(&l)
 	}
 	if mapTokenToVisibility(tok.Type) != ast.VisibilityUnknown {
 		next := p.stream.PeekAt(1)
@@ -186,10 +193,6 @@ func (p *Parser) parseCommonPrefix() (ast.Statement, error) {
 }
 
 func (p *Parser) parseDiagramStatement() (ast.Statement, error) {
-	if !p.IsBoundless && isEndMarker(p.stream) {
-		l := p.readLine()
-		return readEndBounds(&l)
-	}
 	if p.stream.AssertSeq([]tokenizer.Token{unamb(tokenizer.LANGLE), ident("style"), unamb(tokenizer.RANGLE)}) {
 		block, err := parseStyleBlock(p.stream, &p.ast.Diagnostics)
 		if err != nil {
@@ -203,15 +206,15 @@ func (p *Parser) parseDiagramStatement() (ast.Statement, error) {
 	kw := keyword.Classify(p.stream.PeekAt(0).Literal)
 	switch kw {
 	case keyword.Hide, keyword.Show, keyword.Remove, keyword.Restore:
-		l := p.readLine()
+		l, _ := p.stream.EmitLine()
 		return parseVisibilityCommand(&l)
 	case keyword.Direction:
 		if p.stream.PeekAt(1).Literal == "to" {
-			l := p.readLine()
+			l, _ := p.stream.EmitLine()
 			return parseDiagDirection(&l)
 		}
 	case keyword.Set:
-		l := p.readLine()
+		l, _ := p.stream.EmitLine()
 		cmd, err := parseSetCommand(l)
 		if err != nil {
 			return nil, err
@@ -226,16 +229,21 @@ func (p *Parser) parseDiagramStatement() (ast.Statement, error) {
 	case keyword.Sprite:
 		sprite, err := parseSprite(p.stream)
 		if err != nil {
-			p.syncToLineOrBlockEnd()
 			return nil, err
 		}
 		return sprite, nil
 	case keyword.Skinparam:
 		return p.parseSkinparamRoot()
 	case keyword.Title:
-		return p.parseLayoutStatement()
+		block, err := parseLayoutStatement(p.stream)
+		if err != nil {
+			return nil, err
+		}
+		p.ast.Title = block.Text
+		return block, nil
 	case keyword.Scale:
-		cmd, err := parseScale(p.readLine())
+		l, _ := p.stream.EmitLine()
+		cmd, err := parseScale(l)
 		if err != nil {
 			return nil, err
 		}
@@ -261,17 +269,21 @@ func (p *Parser) parseCommonKeyword(kw keyword.KeywordKind) (ast.Statement, erro
 	}
 	switch kw {
 	case keyword.Header, keyword.Footer, keyword.Legend, keyword.Caption, keyword.Direction:
-		return p.parseLayoutStatement()
+		block, err := parseLayoutStatement(p.stream)
+		if err != nil {
+			return nil, err
+		}
+		return block, nil
 	case keyword.Package, keyword.Together, keyword.Folder, keyword.Frame, keyword.Rectangle, keyword.Cloud, keyword.Database, keyword.Namespace, keyword.Node:
 		return p.parseContainer()
 	case keyword.Note:
 		return p.parseNote()
 	case keyword.Circle, keyword.Diamond, keyword.Metaclass, keyword.Stereotype:
 		tok := p.stream.Emit()
-		p.syncToLineOrBlockEnd()
+		syncToLineOrBlockEnd(p.stream)
 		return nil, NewParserError(tok, "unimplemented entity keyword handling")
 	}
 	tok := p.stream.Emit()
-	p.syncToLineOrBlockEnd()
+	syncToLineOrBlockEnd(p.stream)
 	return nil, NewParserError(tok, "Unexpected token")
 }

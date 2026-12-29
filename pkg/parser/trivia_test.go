@@ -8,6 +8,50 @@ import (
 	"yur4uwe/pac/pkg/parser/dialect"
 )
 
+func TestSelectedStartBoundTrivia(t *testing.T) {
+	input := `@startuml(id=other) ' skipped
+class Other ' discarded
+@enduml ' ignored
+' before the selected diagram
+@startuml(id=chosen) ' selected
+' before the class
+class Foo
+@enduml`
+	p := NewParser(dialect.NewGoDialect()).WithTargetID("chosen")
+	diag, err := p.Parse(input)
+	require.NoError(t, err)
+	require.Len(t, diag.Statements, 3)
+	start := diag.Statements[0]
+	require.Equal(t, "@startuml(id=chosen)", input[start.Span().Start.Offset:start.Span().End.Offset])
+	require.Empty(t, start.GetLeadingTrivia())
+	require.Len(t, start.GetTrailingTrivia(), 1)
+	comment := start.GetTrailingTrivia()[0]
+	require.Equal(t, "' selected", comment.Text)
+	require.Equal(t, comment.Text, input[comment.Span.Start.Offset:comment.Span.End.Offset])
+	require.Len(t, diag.Statements[1].GetLeadingTrivia(), 1)
+	require.Equal(t, "' before the class", diag.Statements[1].GetLeadingTrivia()[0].Text)
+}
+
+func TestLineTerminationSeparatesTrivia(t *testing.T) {
+	input := `@startuml
+title Diagram ' title
+' before package
+package P {
+  legend inline ' legend
+  ' before class
+  class Foo
+}
+@enduml`
+	diag, err := NewParser(dialect.NewGoDialect()).Parse(input)
+	require.NoError(t, err)
+	require.Equal(t, "Diagram", diag.Title)
+	pkg := diag.Statements[2].(*ast.Container)
+	require.Equal(t, "' title", diag.Statements[1].GetTrailingTrivia()[0].Text)
+	require.Equal(t, "' before package", pkg.GetLeadingTrivia()[0].Text)
+	require.Equal(t, "' legend", pkg.Statements[0].GetTrailingTrivia()[0].Text)
+	require.Equal(t, "' before class", pkg.Statements[1].GetLeadingTrivia()[0].Text)
+}
+
 func TestCommentTriviaAttachment(t *testing.T) {
 	input := `@startuml
 /' Leading comment for class '/

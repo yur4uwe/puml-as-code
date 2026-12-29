@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"yur4uwe/pac/pkg/parser/ast"
+	"yur4uwe/pac/pkg/stream"
 	"yur4uwe/pac/pkg/tokenizer"
 	"yur4uwe/pac/pkg/tokenizer/keyword"
 )
@@ -24,7 +25,7 @@ func mapTokenToDirection(tok tokenizer.Token) ast.DirectionKind {
 	}
 }
 
-func parseRelationship(l *Line, separator string, diagnostics *ast.DiagnosticList) (*ast.Relationship, error) {
+func parseRelationship(l *stream.Line, separator string, diagnostics *ast.DiagnosticList) (*ast.Relationship, error) {
 	lhs, err := parseTargetRef(l, separator)
 	if err != nil {
 		return nil, err
@@ -50,7 +51,7 @@ func parseRelationship(l *Line, separator string, diagnostics *ast.DiagnosticLis
 		}
 	}
 	if _, ok := l.TryConsumeType(tokenizer.COLON); ok {
-		rel.Label = l.SliceInputEnclosingTokens(l.ConsumeUntilType()...)
+		rel.Label = l.ConsumeRemainingText()
 	} else if l.AssertType(tokenizer.RBRACE) {
 		return nil, NewParserError(l.Peek(), "closing brace must start a new line")
 	} else if !l.AssertEnd() {
@@ -59,7 +60,7 @@ func parseRelationship(l *Line, separator string, diagnostics *ast.DiagnosticLis
 	return rel, nil
 }
 
-func parseCardinality(l *Line, diagnostics *ast.DiagnosticList, rel *ast.Relationship) ast.Cardinality {
+func parseCardinality(l *stream.Line, diagnostics *ast.DiagnosticList, rel *ast.Relationship) ast.Cardinality {
 	tok, ok := l.TryConsumeType(tokenizer.STRING)
 	if !ok {
 		return ast.Cardinality{}
@@ -71,7 +72,7 @@ func parseCardinality(l *Line, diagnostics *ast.DiagnosticList, rel *ast.Relatio
 	return card
 }
 
-func parseRelationshipStyle(l *Line) (*ast.RelationshipStyle, error) {
+func parseRelationshipStyle(l *stream.Line) (*ast.RelationshipStyle, error) {
 	style := &ast.RelationshipStyle{}
 	style.Span.Start = l.Emit().Span.Start // #
 	defer func() { style.Span.End = l.Prev().Span.End }()
@@ -139,7 +140,7 @@ func parseRelationshipStyle(l *Line) (*ast.RelationshipStyle, error) {
 	}
 }
 
-func parseArrow(l *Line) (ast.Arrow, error) {
+func parseArrow(l *stream.Line) (ast.Arrow, error) {
 	first := l.Peek()
 	if !isRelStartArrow(first) {
 		return ast.Arrow{}, NewParserError(first, "Unexpected token at the start of relationship definition")
@@ -249,7 +250,7 @@ func parseArrow(l *Line) (ast.Arrow, error) {
 	return arrow, nil
 }
 
-func parseArrowAttributes(l *Line) (style ast.ArrowStyle, err error) {
+func parseArrowAttributes(l *stream.Line) (style ast.ArrowStyle, err error) {
 	style = ast.ArrowStyle{}
 	style.Span.Start = l.Emit().Span.Start // [
 	for {
