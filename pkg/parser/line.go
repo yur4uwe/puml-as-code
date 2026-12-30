@@ -16,6 +16,7 @@ type LineFeed interface {
 type lineFeedWithTrivia interface {
 	LineFeed
 	DumpCollectedTrivia() []tokenizer.Token
+	LastSemanticToken() tokenizer.Token
 }
 
 func (p *Parser) skipBlankLines() {

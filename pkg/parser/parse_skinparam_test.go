@@ -12,10 +12,6 @@ import (
 	"yur4uwe/pac/pkg/tokenizer/keyword"
 )
 
-// -----------------------------------------------------------------------------
-// Skinparam Single-Line Tests (Table-Driven)
-// -----------------------------------------------------------------------------
-
 func TestParseSkinparamSingleLine(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -49,10 +45,10 @@ func TestParseSkinparamSingleLine(t *testing.T) {
 			wantValue: "false",
 		},
 		{
-			name:      "valueless skinparam",
-			input:     "skinparam handwritten\n",
-			wantName:  "handwritten",
-			wantValue: "",
+			name:      "empty string",
+			input:     "skinparam defaultFontName \"\"\n",
+			wantName:  "defaultFontName",
+			wantValue: "\"\"",
 		},
 		{
 			name:      "semicolon terminated setting",
@@ -124,6 +120,16 @@ func TestParseSkinparamSingleLine(t *testing.T) {
 	}
 }
 
+func wantInvalidSkinparamTarget() *ast.BadStatement {
+	span := tokenizer.SourceSpan{Start: tokenizer.Pos{Line: 1, Col: 1}}
+	err := NewParserErrorAt(span, "expected valid skinparam target name")
+	return &ast.BadStatement{Diagnostic: &ast.Diagnostic{
+		Severity: ast.SeverityError,
+		Message:  err.Error(),
+		Err:      err,
+	}}
+}
+
 func TestParseSkinparam_Errors(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -181,6 +187,7 @@ func TestParseSkinparam_Errors(t *testing.T) {
 				Keyword: "skinparam",
 				Name:    ast.Ident{Literal: "class"},
 				Statements: []ast.Statement{
+					wantInvalidSkinparamTarget(),
 					&ast.SkinparamSetting{
 						Name:  ast.Ident{Literal: "BackgroundColor"},
 						Value: "red",
@@ -247,6 +254,37 @@ func TestParseSkinparam_Errors(t *testing.T) {
 	}
 }
 
+func TestSkinparamMemberBoundaries(t *testing.T) {
+	input := `skinparam {
+ ' before
+ Color red; FontSize 12 ' after
+ Color green }
+ Color black;
+}`
+	var diagnostics ast.DiagnosticList
+	stmt, err := parseSkinparamRoot(stream.NewTokenStream(input), &diagnostics)
+	require.NoError(t, err)
+	require.Len(t, diagnostics, 2)
+
+	block := stmt.(*ast.SkinparamBlock)
+	assertBlockClosed(t, block)
+	require.Len(t, block.Statements, 3)
+	bad1 := block.Statements[0].(*ast.BadStatement)
+	require.Equal(t, "Color red; FontSize 12", input[bad1.Span().Start.Offset:bad1.Span().End.Offset])
+	require.Len(t, bad1.LeadingTrivia, 1)
+	require.Equal(t, "' before", bad1.LeadingTrivia[0].Text)
+	require.Len(t, bad1.TrailingTrivia, 1)
+	require.Equal(t, "' after", bad1.TrailingTrivia[0].Text)
+
+	bad2 := block.Statements[1].(*ast.BadStatement)
+	require.Equal(t, "Color green }", input[bad2.Span().Start.Offset:bad2.Span().End.Offset])
+
+	setting := block.Statements[2].(*ast.SkinparamSetting)
+	require.Equal(t, "black", setting.Value)
+	require.Empty(t, setting.LeadingTrivia)
+	require.Empty(t, setting.TrailingTrivia)
+}
+
 func TestParseSkinparam_Recovery(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -262,6 +300,7 @@ func TestParseSkinparam_Recovery(t *testing.T) {
 				Keyword: "skinparam",
 				Name:    ast.Ident{Literal: "class"},
 				Statements: []ast.Statement{
+					wantInvalidSkinparamTarget(),
 					&ast.SkinparamSetting{
 						Name:  ast.Ident{Literal: "BackgroundColor"},
 						Value: "PaleGreen",
@@ -321,6 +360,18 @@ func TestParseSkinparam_Recovery(t *testing.T) {
 // Skinparam Block Tests (Individual Specialized Tests)
 // -----------------------------------------------------------------------------
 
+func TestParseSkinparamEmptyBlocks(t *testing.T) {
+	for _, input := range []string{"skinparam {}", "skinparam class {}"} {
+		var diagnostics ast.DiagnosticList
+		stmt, err := parseSkinparamRoot(stream.NewTokenStream(input), &diagnostics)
+		require.NoError(t, err)
+		require.Empty(t, diagnostics)
+		block := stmt.(*ast.SkinparamBlock)
+		assertBlockClosed(t, block)
+		require.Empty(t, block.Statements)
+	}
+}
+
 func TestParseSkinparamAnonymousBlock(t *testing.T) {
 	input := "skinparam {\n BackgroundColor PaleGreen\n}\n"
 	var diagnostics ast.DiagnosticList
@@ -368,11 +419,12 @@ func TestParseSkinparamBlockWithStereotype(t *testing.T) {
 func TestParseSkinparamNestedAndFlattening(t *testing.T) {
 	input := `skinparam class {
  BackgroundColor PaleGreen
- !include_once common.puml
- header {
+ !include_once common.puml;
+ ' before header
+ header { ' opener
      FontSize 12
      FontColor DarkGreen
- }
+ } ' closer
  ArrowColor SeaGreen
 }
 `
@@ -393,8 +445,9 @@ func TestParseSkinparamNestedAndFlattening(t *testing.T) {
 	require.Equal(t, "BackgroundColor", s1.Name.Literal)
 
 	// Directive
-	_, ok = block.Statements[1].(*ast.IncludeDirective)
+	include, ok := block.Statements[1].(*ast.IncludeDirective)
 	require.True(t, ok, "expected skinparam block but got %T", stmt)
+	require.Equal(t, "common.puml", include.Path)
 
 	// Nested header block
 	nested, ok := block.Statements[2].(*ast.SkinparamBlock)
@@ -402,6 +455,12 @@ func TestParseSkinparamNestedAndFlattening(t *testing.T) {
 	assertBlockClosed(t, nested)
 	require.Equal(t, "header", nested.Name.Literal)
 	require.Len(t, nested.Statements, 2)
+	require.Equal(t, "header { ' opener\n     FontSize 12\n     FontColor DarkGreen\n }", input[nested.Span().Start.Offset:nested.Span().End.Offset])
+	require.Len(t, nested.LeadingTrivia, 1)
+	require.Equal(t, "' before header", nested.LeadingTrivia[0].Text)
+	require.Len(t, nested.TrailingTrivia, 2)
+	require.Equal(t, "' opener", nested.TrailingTrivia[0].Text)
+	require.Equal(t, "' closer", nested.TrailingTrivia[1].Text)
 
 	// ArrowColor
 	s4, ok := block.Statements[3].(*ast.SkinparamSetting)
