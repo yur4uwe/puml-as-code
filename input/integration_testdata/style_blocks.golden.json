@@ -219,8 +219,8 @@
           "Span": {
             "Start": {
               "Line": 17,
-              "Col": 25,
-              "Offset": 185
+              "Col": 27,
+              "Offset": 187
             },
             "End": {
               "Line": 17,
@@ -261,7 +261,7 @@
       },
       "Body": {
         "Markup": {
-          "Literal": "\u003csvg viewBox=\"0 0 8 8\"\u003e\n\u003cpath d=\"M1 4h6l-2-2m2 2L5 6\"/\u003e\n\u003c/svg\u003e",
+          "Literal": "\u003csvg viewBox=\"0 0 8 8\"\u003e\n  \u003cpath d=\"M1 4h6l-2-2m2 2L5 6\"/\u003e\n\u003c/svg\u003e",
           "Span": {
             "Start": {
               "Line": 19,
