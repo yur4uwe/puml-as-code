@@ -73,6 +73,7 @@ go doc ./pkg/generator/go
 - Extract helpers for shared logic or a distinct operation. Use comments to explain constraints and non-obvious decisions.
 - Use return types to ONLY hand back successful result of the operation or error.
 - You must first understand whether the change you are making is ready for backwards compatibility breaking, most changes will allow to fully rearrange function calls and mwthod names at once without bothering with aliasing, wrapping etc.
+- Prefer extending existing tests to writing new ones. For example: if there exists a table test, you should add a case to it instead of creating a separate test function, unless the assertions themselves are too specific and would require additional branching to accomodate, THEN AND ONLY THEN can you create separate test function.
 
 ### Parser vocabulary
 

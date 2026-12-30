@@ -233,7 +233,7 @@ func (p *Parser) parseDiagramStatement() (ast.Statement, error) {
 		}
 		return sprite, nil
 	case keyword.Skinparam:
-		return p.parseSkinparamRoot()
+		return parseSkinparamRoot(p.stream, &p.ast.Diagnostics)
 	case keyword.Title:
 		block, err := parseLayoutStatement(p.stream)
 		if err != nil {
@@ -258,7 +258,7 @@ func (p *Parser) parseContainerStatement() (ast.Statement, error) {
 	}
 	kw := keyword.Classify(p.stream.PeekAt(0).Literal)
 	if kw == keyword.Skinparam && p.stream.PeekAt(1).Type == tokenizer.LBRACE {
-		return p.parseSkinparamRoot()
+		return parseSkinparamRoot(p.stream, &p.ast.Diagnostics)
 	}
 	return p.parseCommonKeyword(kw)
 }

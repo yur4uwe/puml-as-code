@@ -6,6 +6,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"yur4uwe/pac/internal/testutil"
 	"yur4uwe/pac/pkg/parser/ast"
+	"yur4uwe/pac/pkg/parser/dialect"
+	"yur4uwe/pac/pkg/stream"
 	"yur4uwe/pac/pkg/tokenizer"
 	"yur4uwe/pac/pkg/tokenizer/keyword"
 )
@@ -103,8 +105,9 @@ func TestParseSkinparamSingleLine(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := newDirectParser(tc.input)
-			stmt, err := p.parseSkinparamRoot()
+			var diagnostics ast.DiagnosticList
+			stmt, err := parseSkinparamRoot(stream.NewTokenStream(tc.input), &diagnostics)
+			require.Empty(t, diagnostics)
 			require.NoError(t, err)
 
 			setting, ok := stmt.(*ast.SkinparamSetting)
@@ -210,8 +213,8 @@ func TestParseSkinparam_Errors(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := newDirectParser(tc.input)
-			stmt, err := p.parseSkinparamRoot()
+			var diagnostics ast.DiagnosticList
+			stmt, err := parseSkinparamRoot(stream.NewTokenStream(tc.input), &diagnostics)
 			if tc.want == nil {
 				require.Error(t, err)
 				require.Nil(t, stmt)
@@ -220,9 +223,9 @@ func TestParseSkinparam_Errors(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.NotNil(t, stmt)
-			require.True(t, p.ast.HasErrors(), "expected parser to record diagnostics on bad syntax")
-			require.NotEmpty(t, p.ast.Diagnostics)
-			require.Contains(t, p.ast.Diagnostics[0].Message, tc.errContains)
+			require.NotEmpty(t, diagnostics)
+			require.Equal(t, ast.SeverityError, diagnostics[0].Severity)
+			require.Contains(t, diagnostics[0].Message, tc.errContains)
 
 			switch tc.bs {
 			case expectNoBlock:
@@ -285,11 +288,13 @@ func TestParseSkinparam_Recovery(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := newDirectParser(tc.input)
-			stmt, err := p.parseSkinparamRoot()
+			ts := stream.NewTokenStream(tc.input)
+			var diagnostics ast.DiagnosticList
+			stmt, err := parseSkinparamRoot(ts, &diagnostics)
 			require.NoError(t, err)
 			require.NotNil(t, stmt)
-			require.True(t, p.ast.HasErrors())
+			require.NotEmpty(t, diagnostics)
+			require.Equal(t, ast.SeverityError, diagnostics[0].Severity)
 
 			block, ok := stmt.(*ast.SkinparamBlock)
 			require.True(t, ok)
@@ -298,12 +303,12 @@ func TestParseSkinparam_Recovery(t *testing.T) {
 
 			if tc.bs == expectBlockUnclosed {
 				assertBlockUnclosed(t, block)
-				require.True(t, p.stream.AssertType(tokenizer.EOF), "expected stream to reach EOF on unclosed block")
+				require.True(t, ts.AssertType(tokenizer.EOF), "expected stream to reach EOF on unclosed block")
 			} else {
 				assertBlockClosed(t, block)
-				nextTok := p.stream.PeekAt(0)
+				nextTok := ts.PeekAt(0)
 				require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
-				nextEnt, err := parseEntity(p.stream, p.separator, p.Dialect, &p.ast.Diagnostics)
+				nextEnt, err := parseEntity(ts, ".", dialect.NewGoDialect(), &diagnostics)
 				require.NoError(t, err)
 				require.NotNil(t, nextEnt)
 				require.Equal(t, "NextClass", nextEnt.Identifier.EntityName())
@@ -318,8 +323,9 @@ func TestParseSkinparam_Recovery(t *testing.T) {
 
 func TestParseSkinparamAnonymousBlock(t *testing.T) {
 	input := "skinparam {\n BackgroundColor PaleGreen\n}\n"
-	p := newDirectParser(input)
-	stmt, err := p.parseSkinparamRoot()
+	var diagnostics ast.DiagnosticList
+	stmt, err := parseSkinparamRoot(stream.NewTokenStream(input), &diagnostics)
+	require.Empty(t, diagnostics)
 	require.NoError(t, err)
 
 	block, ok := stmt.(*ast.SkinparamBlock)
@@ -337,8 +343,9 @@ func TestParseSkinparamAnonymousBlock(t *testing.T) {
 
 func TestParseSkinparamBlockWithStereotype(t *testing.T) {
 	input := "skinparam class<<Special>> {\n BackgroundColor Gold\n}\n"
-	p := newDirectParser(input)
-	stmt, err := p.parseSkinparamRoot()
+	var diagnostics ast.DiagnosticList
+	stmt, err := parseSkinparamRoot(stream.NewTokenStream(input), &diagnostics)
+	require.Empty(t, diagnostics)
 	require.NoError(t, err)
 
 	block, ok := stmt.(*ast.SkinparamBlock)
@@ -369,8 +376,9 @@ func TestParseSkinparamNestedAndFlattening(t *testing.T) {
  ArrowColor SeaGreen
 }
 `
-	p := newDirectParser(input)
-	stmt, err := p.parseSkinparamRoot()
+	var diagnostics ast.DiagnosticList
+	stmt, err := parseSkinparamRoot(stream.NewTokenStream(input), &diagnostics)
+	require.Empty(t, diagnostics)
 	require.NoError(t, err)
 
 	block, ok := stmt.(*ast.SkinparamBlock)

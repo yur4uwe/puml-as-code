@@ -8,22 +8,22 @@ import (
 	"yur4uwe/pac/pkg/tokenizer"
 )
 
-func (p *Parser) parseSkinparamRoot() (ast.Statement, error) {
-	stmt, err := p.parseSkinparamStatement(true)
+func parseSkinparamRoot(ts *stream.TokenStream, diagnostics *ast.DiagnosticList) (ast.Statement, error) {
+	stmt, err := parseSkinparamStatement(ts, diagnostics, true)
 	if err != nil {
 		return nil, err
 	}
 	if block, ok := stmt.(*ast.SkinparamBlock); ok && !block.IsClosed() {
 		return block, nil
 	}
-	if err := consumeStatementEnd(p.stream); err != nil {
+	if err := consumeStatementEnd(ts); err != nil {
 		return nil, err
 	}
 	return stmt, nil
 }
 
-func (p *Parser) parseSkinparamTarget() ([]tokenizer.Token, *ast.Stereotype, error) {
-	firstTok := p.stream.Emit()
+func parseSkinparamTarget(ts *stream.TokenStream) ([]tokenizer.Token, *ast.Stereotype, error) {
+	firstTok := ts.Emit()
 	var tokens []tokenizer.Token
 	var stereo *ast.Stereotype
 
@@ -38,7 +38,7 @@ func (p *Parser) parseSkinparamTarget() ([]tokenizer.Token, *ast.Stereotype, err
 
 	// Collect contiguous key tokens (e.g. "class.BackgroundColor")
 	for {
-		nextTok := p.stream.PeekAt(0)
+		nextTok := ts.PeekAt(0)
 		if nextTok.Span.Start.Offset != prevTokEnd {
 			break
 		}
@@ -46,14 +46,14 @@ func (p *Parser) parseSkinparamTarget() ([]tokenizer.Token, *ast.Stereotype, err
 		case tokenizer.NEWLINE, tokenizer.SEMICOLON, tokenizer.EOF, tokenizer.LBRACE, tokenizer.RBRACE:
 			return tokens, stereo, nil
 		case tokenizer.DOT, tokenizer.UNDERSCORE, tokenizer.DASH, tokenizer.IDENTIFIER, tokenizer.NUMBER:
-			tokens = append(tokens, p.stream.Emit())
+			tokens = append(tokens, ts.Emit())
 			prevTokEnd = nextTok.EndOffset()
 		case tokenizer.LANGLE:
 			if stereo != nil {
 				return tokens, stereo, NewParserError(nextTok, "multiple stereotypes")
 			}
 			var err error
-			stereo, err = tryParseStereotype(p.stream)
+			stereo, err = tryParseStereotype(ts)
 			if errors.Is(err, stream.ErrStartMarkerNotFound) {
 				return tokens, stereo, NewParserError(nextTok, "unexpected token in stereotype target declaration")
 			}
@@ -66,12 +66,12 @@ func (p *Parser) parseSkinparamTarget() ([]tokenizer.Token, *ast.Stereotype, err
 		}
 	}
 
-	if stereo != nil && p.stream.AssertTypeSeq(tokenizer.LANGLE, tokenizer.LANGLE) {
-		return tokens, stereo, NewParserError(p.stream.PeekAt(0), "multiple stereotypes")
+	if stereo != nil && ts.AssertTypeSeq(tokenizer.LANGLE, tokenizer.LANGLE) {
+		return tokens, stereo, NewParserError(ts.PeekAt(0), "multiple stereotypes")
 	}
 	if stereo == nil {
 		var err error
-		stereo, err = tryParseStereotype(p.stream)
+		stereo, err = tryParseStereotype(ts)
 		if err != nil && !errors.Is(err, stream.ErrStartMarkerNotFound) {
 			return tokens, nil, err
 		}
@@ -80,19 +80,16 @@ func (p *Parser) parseSkinparamTarget() ([]tokenizer.Token, *ast.Stereotype, err
 	return tokens, stereo, nil
 }
 
-func (p *Parser) parseSkinparamStatement(isRoot bool) (stmt ast.Statement, err error) {
-	defer p.syncOnError(&err)
+func parseSkinparamStatement(ts *stream.TokenStream, diagnostics *ast.DiagnosticList, isRoot bool) (ast.Statement, error) {
 	var keyword string
-	var targetTokens []tokenizer.Token
-	var stereo *ast.Stereotype
 
 	if isRoot {
-		keyword = p.stream.Emit().Literal
+		keyword = ts.Emit().Literal
 
 		// Check for anonymous block: `skinparam { ... }`
-		if lbraceTok, ok := p.stream.TryConsumeType(tokenizer.LBRACE); ok {
-			p.stream.EmitCommentToks()
-			trailingTrivia := p.dumpTrivia()
+		if lbraceTok, ok := ts.TryConsumeType(tokenizer.LBRACE); ok {
+			ts.EmitCommentToks()
+			trailingTrivia := dumpTrivia(ts)
 			block := &ast.SkinparamBlock{
 				BaseNode: ast.BaseNode{
 					TrailingTrivia: trailingTrivia,
@@ -100,18 +97,19 @@ func (p *Parser) parseSkinparamStatement(isRoot bool) (stmt ast.Statement, err e
 				Keyword: keyword,
 				LBrace:  lbraceTok.Span.Start,
 			}
-			p.parseSkinparamBlockMembers(block)
+			parseSkinparamBlockMembers(ts, diagnostics, block)
 			return block, nil
 		}
 	}
-	targetTokens, stereo, err = p.parseSkinparamTarget()
+	targetTokens, stereo, err := parseSkinparamTarget(ts)
 	if err != nil {
+		syncToLineOrBlockEnd(ts)
 		return nil, err
 	}
 
-	if lbraceTok, ok := p.stream.TryConsumeType(tokenizer.LBRACE); ok {
-		p.stream.EmitCommentToks()
-		trailingTrivia := p.dumpTrivia()
+	if lbraceTok, ok := ts.TryConsumeType(tokenizer.LBRACE); ok {
+		ts.EmitCommentToks()
+		trailingTrivia := dumpTrivia(ts)
 		block := &ast.SkinparamBlock{
 			BaseNode: ast.BaseNode{
 				TrailingTrivia: trailingTrivia,
@@ -121,13 +119,13 @@ func (p *Parser) parseSkinparamStatement(isRoot bool) (stmt ast.Statement, err e
 			Stereotype: stereo,
 			LBrace:     lbraceTok.Span.Start,
 		}
-		p.parseSkinparamBlockMembers(block)
+		parseSkinparamBlockMembers(ts, diagnostics, block)
 		return block, nil
 	}
 
-	toks := p.stream.ConsumeUntilType(tokenizer.NEWLINE, tokenizer.SEMICOLON, tokenizer.RBRACE)
-	value := p.stream.SliceInputEnclosingTokens(toks...)
-	p.stream.TryConsumeType(tokenizer.SEMICOLON)
+	toks := ts.ConsumeUntilType(tokenizer.NEWLINE, tokenizer.SEMICOLON, tokenizer.RBRACE)
+	value := ts.SliceInputEnclosingTokens(toks...)
+	ts.TryConsumeType(tokenizer.SEMICOLON)
 	return &ast.SkinparamSetting{
 		Keyword:    keyword,
 		Name:       ast.IdentFromTokens(targetTokens...),
@@ -136,7 +134,7 @@ func (p *Parser) parseSkinparamStatement(isRoot bool) (stmt ast.Statement, err e
 	}, nil
 }
 
-func (p *Parser) parseSkinparamBlockMembers(block *ast.SkinparamBlock) {
+func parseSkinparamBlockMembers(ts *stream.TokenStream, diagnostics *ast.DiagnosticList, block *ast.SkinparamBlock) {
 	lbraceSpan := tokenizer.SourceSpan{
 		Start: block.LBrace,
 		End:   tokenizer.Pos{Offset: block.LBrace.Offset + 1, Line: block.LBrace.Line, Col: block.LBrace.Col + 1},
@@ -144,44 +142,43 @@ func (p *Parser) parseSkinparamBlockMembers(block *ast.SkinparamBlock) {
 	unclosedErr := ast.NewUnclosedBlockError("skinparam", "}")
 
 	for {
-		if isEndMarker(p.stream) || p.stream.AssertType(tokenizer.EOF) {
-			p.ast.RecordError(unclosedErr, lbraceSpan, block)
+		if isEndMarker(ts) || ts.AssertType(tokenizer.EOF) {
+			diagnostics.RecordError(unclosedErr, lbraceSpan, block)
 			break
 		}
-		if p.stream.AssertType(tokenizer.RBRACE) {
+		if ts.AssertType(tokenizer.RBRACE) {
 			break
 		}
 
-		if p.stream.AssertAnyType(tokenizer.NEWLINE, tokenizer.SEMICOLON) {
-			p.stream.Emit()
+		if ts.AssertAnyType(tokenizer.NEWLINE, tokenizer.SEMICOLON) {
+			ts.Emit()
 			continue
 		}
 
-		tok := p.stream.PeekAt(0)
-		memberMark := p.mark(tok)
-		leadingTrivia := p.dumpTrivia()
+		tok := ts.PeekAt(0)
+		leadingTrivia := dumpTrivia(ts)
 
 		var member ast.Statement
 		var err error
 		if tok.Type == tokenizer.EXCLAMATION {
-			l := p.stream.LineFromTokens(p.stream.ConsumeUntilType(tokenizer.NEWLINE, tokenizer.SEMICOLON, tokenizer.RBRACE))
+			l := ts.LineFromTokens(ts.ConsumeUntilType(tokenizer.NEWLINE, tokenizer.SEMICOLON, tokenizer.RBRACE))
 			member, err = parseDirective(&l)
 		} else {
-			member, err = p.parseSkinparamStatement(false)
+			member, err = parseSkinparamStatement(ts, diagnostics, false)
 		}
 		if err != nil {
-			p.ast.RecordError(err, tok.Span, nil)
+			diagnostics.RecordError(err, tok.Span, nil)
 			continue
 		}
-		p.stream.EmitCommentToks()
-		member.SetMetadata(p.span(memberMark), leadingTrivia, p.dumpTrivia())
+		ts.EmitCommentToks()
+		member.SetMetadata(tokenizer.SpanEnclosing(tok, ts.LastSemanticToken()), leadingTrivia, dumpTrivia(ts))
 		block.Statements = append(block.Statements, member)
 	}
 
-	if rbraceTok, ok := p.stream.TryConsumeType(tokenizer.RBRACE); ok {
+	if rbraceTok, ok := ts.TryConsumeType(tokenizer.RBRACE); ok {
 		block.RBrace = rbraceTok.Span.Start
-		p.stream.EmitCommentToks()
-		trailing := p.dumpTrivia()
+		ts.EmitCommentToks()
+		trailing := dumpTrivia(ts)
 		if len(trailing) > 0 {
 			block.TrailingTrivia = append(block.TrailingTrivia, trailing...)
 		}
