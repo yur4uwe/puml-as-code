@@ -61,6 +61,9 @@ go doc ./pkg/generator/go
 
 ## 4. Writing Go code
 
+- YOU MUST NOT OVERENGINEER.
+- Unless an undisputed need arises, external api MUST remain the same. The addition of a helper function, method or struct field warrants a reason of why current implementation is lacking.
+- Control flow must be linear as possible. You may divide the function into subfunctions to achieve better flow that `return` allows from function which `continue` or `break` may not provide sufficiently.
 - Read the implementation, its callers and relevant tests before changing a contract.
 - Make each dispatch decision once. Call the selected function directly instead of encoding the decision in a return value for the caller to dispatch again.
 - Do not alias functions or methods to shorten calls, regardless of how long or repetitive the call sites are.
@@ -69,6 +72,7 @@ go doc ./pkg/generator/go
 - Check the error before using a result. An interface containing a typed nil pointer compares unequal to `nil`.
 - Extract helpers for shared logic or a distinct operation. Use comments to explain constraints and non-obvious decisions.
 - Use return types to ONLY hand back successful result of the operation or error.
+- You must first understand whether the change you are making is ready for backwards compatibility breaking, most changes will allow to fully rearrange function calls and mwthod names at once without bothering with aliasing, wrapping etc.
 
 ### Parser vocabulary
 

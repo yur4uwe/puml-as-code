@@ -121,7 +121,7 @@ func TestParseDirectiveRecovery(t *testing.T) {
 		require.Error(t, err)
 		require.Nil(t, got)
 
-		userEnt, err := p.parseEntity()
+		userEnt, err := parseEntity(p.stream, p.separator, p.Dialect, &p.ast.Diagnostics)
 		require.NoError(t, err)
 		require.NotNil(t, userEnt)
 		require.Equal(t, "User", userEnt.Identifier.EntityName())
@@ -139,7 +139,7 @@ func TestParseDirectiveRecovery(t *testing.T) {
 		require.Error(t, err)
 		require.Nil(t, got)
 
-		orderEnt, err := p.parseEntity()
+		orderEnt, err := parseEntity(p.stream, p.separator, p.Dialect, &p.ast.Diagnostics)
 		require.NoError(t, err)
 		require.NotNil(t, orderEnt)
 		require.Equal(t, "Order", orderEnt.Identifier.EntityName())

@@ -7,8 +7,8 @@ Parse
 ├── readStartBound (Line)
 ├── readEndBounds (Line)
 └── parseDiagramStatement
-    ├── parseStyleBlock
-    │   └── parseStyleStatement
+    ├── parseStyleBlock (Stream)
+    │   └── parseStyleStatement (Stream)
     │       ├── parseDirective (see below)
     │       ├── parseStyleRule
     │       │   ├── parseStyleSelectors
@@ -17,16 +17,16 @@ Parse
     ├── parseCommonPrefix
     │   ├── parseDirective (Line)
     │   │   └── parseIncludeDirective (Line)
-    │   ├── parseEntity
-    │   │   ├── parseEntityHeader
-    │   │   │   ├── setAliasAndName
+    │   ├── parseEntity (LineFeed)
+    │   │   ├── parseEntityHeader (Line)
+    │   │   │   ├── setAliasAndName (Line)
     │   │   │   │   └── parseTargetRef (tokenCursor)
     │   │   │   │       └── parseQualifiedName (tokenCursor)
-    │   │   │   ├── tryReadGeneric
-    │   │   │   ├── tryReadTags
-    │   │   │   ├── tryParseStereotype
+    │   │   │   ├── tryReadGeneric (Line)
+    │   │   │   ├── tryReadTags (tokenCursor)
+    │   │   │   ├── tryParseStereotype (tokenCursor)
     │   │   │   │   └── parseStereotypeSpotColor
-    │   │   │   └── parseEntityStyle
+    │   │   │   └── parseEntityStyle (Line)
     │   │   │       └── parseColorExpr (tokenCursor)
     │   │   ├── tryInterpretClassSeparator (Line)
     │   │   └── parseFieldOrMethod (Line)
@@ -105,6 +105,9 @@ Parse
 
 ## Leaf-first starting points
 
+- Entities: `parseEntityHeader` builds the entity and leaves `{` pending.
+  A malformed header or opener becomes one bad statement. Parsing resumes
+  on the next line. Only an empty body can share the header line.
 - Members: `parseEntity` checks for a separator before calling `parseFieldOrMethod`. Inline members share the same line reader and field or method parser.
 - Directives: `parseDirective` calls `parseIncludeDirective`. Style and skinparam detach fragments at their own boundaries.
 - Styles: `parseColorExpr` and `parseStereotypeSpotColor` before the routines that assemble styles.

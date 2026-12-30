@@ -53,7 +53,7 @@ func (p *Parser) parseSkinparamTarget() ([]tokenizer.Token, *ast.Stereotype, err
 				return tokens, stereo, NewParserError(nextTok, "multiple stereotypes")
 			}
 			var err error
-			stereo, _, err = p.tryParseStereotype()
+			stereo, err = tryParseStereotype(p.stream)
 			if errors.Is(err, stream.ErrStartMarkerNotFound) {
 				return tokens, stereo, NewParserError(nextTok, "unexpected token in stereotype target declaration")
 			}
@@ -71,7 +71,7 @@ func (p *Parser) parseSkinparamTarget() ([]tokenizer.Token, *ast.Stereotype, err
 	}
 	if stereo == nil {
 		var err error
-		stereo, _, err = p.tryParseStereotype()
+		stereo, err = tryParseStereotype(p.stream)
 		if err != nil && !errors.Is(err, stream.ErrStartMarkerNotFound) {
 			return tokens, nil, err
 		}

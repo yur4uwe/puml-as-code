@@ -183,7 +183,7 @@ func (p *Parser) parseCommonPrefix() (ast.Statement, error) {
 	if mapTokenToVisibility(tok.Type) != ast.VisibilityUnknown {
 		next := p.stream.PeekAt(1)
 		if next.Type == tokenizer.IDENTIFIER && isEntityKeyword(keyword.Classify(next.Literal)) {
-			return p.parseEntity()
+			return parseEntity(p.stream, p.separator, p.Dialect, &p.ast.Diagnostics)
 		}
 	}
 	if tok.Type == tokenizer.IDENTIFIER || tok.Type == tokenizer.STRING {
@@ -265,7 +265,7 @@ func (p *Parser) parseContainerStatement() (ast.Statement, error) {
 
 func (p *Parser) parseCommonKeyword(kw keyword.KeywordKind) (ast.Statement, error) {
 	if isEntityKeyword(kw) {
-		return p.parseEntity()
+		return parseEntity(p.stream, p.separator, p.Dialect, &p.ast.Diagnostics)
 	}
 	switch kw {
 	case keyword.Header, keyword.Footer, keyword.Legend, keyword.Caption, keyword.Direction:

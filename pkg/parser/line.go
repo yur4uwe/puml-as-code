@@ -13,6 +13,11 @@ type LineFeed interface {
 	SliceInput(start, end uint) string
 }
 
+type lineFeedWithTrivia interface {
+	LineFeed
+	DumpCollectedTrivia() []tokenizer.Token
+}
+
 func (p *Parser) skipBlankLines() {
 	for p.stream.AssertType(tokenizer.NEWLINE) {
 		p.stream.Emit()

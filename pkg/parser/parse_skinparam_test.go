@@ -303,7 +303,7 @@ func TestParseSkinparam_Recovery(t *testing.T) {
 				assertBlockClosed(t, block)
 				nextTok := p.stream.PeekAt(0)
 				require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
-				nextEnt, err := p.parseEntity()
+				nextEnt, err := parseEntity(p.stream, p.separator, p.Dialect, &p.ast.Diagnostics)
 				require.NoError(t, err)
 				require.NotNil(t, nextEnt)
 				require.Equal(t, "NextClass", nextEnt.Identifier.EntityName())

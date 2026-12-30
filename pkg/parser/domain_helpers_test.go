@@ -62,7 +62,7 @@ func TestTryParseStereotype(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			stereo, _, err := p.tryParseStereotype()
+			stereo, err := tryParseStereotype(p.stream)
 			require.NoError(t, err)
 			require.Equal(t, tc.expectedValueStr, stereo.Value.Literal)
 			require.Equal(t, tc.expectedSpotRune, stereo.SpotRune)
@@ -76,17 +76,16 @@ func TestTryParseStereotype(t *testing.T) {
 }
 
 func TestTryReadGeneric(t *testing.T) {
-	p := newParserForTest("<T> <T, U>")
+	l := stream.NewTokenStream("<T> <T, U>").EmitLine()
 
-	gen, span, err := p.tryReadGeneric()
+	gen, err := tryReadGeneric(&l)
 	require.NoError(t, err)
 	require.Equal(t, "T", gen)
-	require.NotZero(t, span, "expected span to be non-zero")
 
-	gen, span, err = p.tryReadGeneric()
+	gen, err = tryReadGeneric(&l)
 	require.NoError(t, err)
 	require.Equal(t, "T, U", gen)
-	require.NotZero(t, span, "expected span to be non-zero")
+	require.True(t, l.AssertEnd())
 }
 
 func TestTryInterpretClassSeparator(t *testing.T) {

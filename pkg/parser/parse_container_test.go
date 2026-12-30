@@ -420,8 +420,8 @@ func TestContainerLineBoundaries(t *testing.T) {
 	for _, tc := range []struct{ input, want string }{
 		{"package P {}", ""},
 		{"package P { class A\n}", "container statements must start on a new line"},
-		{"package P {\nclass A }", "closing brace must start a new line"},
-		{"package P {\nA --> B }", "closing brace must start a new line"},
+		{"package P {\nclass A }\n}", "unexpected trailing tokens"},
+		{"package P {\nA --> B }\n}", "closing brace must start a new line"},
 		{"package P {\nA }--{ B\n}", ""},
 	} {
 		t.Run(tc.input, func(t *testing.T) {
@@ -786,7 +786,7 @@ func TestParseContainer_Recovery(t *testing.T) {
 			} else {
 				nextTok := p.stream.PeekAt(0)
 				require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
-				nextEnt, err := p.parseEntity()
+				nextEnt, err := parseEntity(p.stream, p.separator, p.Dialect, &p.ast.Diagnostics)
 				require.NoError(t, err)
 				require.NotNil(t, nextEnt)
 				require.Equal(t, "NextClass", nextEnt.Identifier.EntityName())

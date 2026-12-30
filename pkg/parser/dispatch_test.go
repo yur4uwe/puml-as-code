@@ -117,7 +117,7 @@ func TestRejectedPrefixLeavesKeywordPending(t *testing.T) {
 }
 
 func TestRecoveryLeavesEnclosingMarker(t *testing.T) {
-	for _, input := range []string{"package P {\nclass }", "package P {\nclass A {} }", "sprite $foo {\nAB", "sprite $foo <svg>", "title"} {
+	for _, input := range []string{"package P {\nclass }\n}", "package P {\nclass A {} }\n}", "sprite $foo {\nAB", "sprite $foo <svg>", "title"} {
 		p := NewParser(dialect.NewGoDialect())
 		diag, err := p.Parse("@startuml\n" + input + "\n@enduml")
 		require.Error(t, err)

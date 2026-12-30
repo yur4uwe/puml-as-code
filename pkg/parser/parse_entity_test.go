@@ -8,12 +8,67 @@ import (
 	"yur4uwe/pac/pkg/parser/dialect"
 	"yur4uwe/pac/pkg/stream"
 	"yur4uwe/pac/pkg/tokenizer"
-	"yur4uwe/pac/pkg/tokenizer/keyword"
 
 	"github.com/stretchr/testify/require"
 )
 
 type expectedBlockState byte
+
+func TestEntityHeaderLeavesBodyPending(t *testing.T) {
+	l := stream.NewTokenStream(`~abstract class pkg::Item<T, U> $tag <<Service>> #red {}`).EmitLine()
+	ent, err := parseEntityHeader(&l, "::")
+	require.NoError(t, err)
+	require.Equal(t, ast.VisibilityPackage, ent.Visibility)
+	require.Equal(t, ast.EntityAbstractClass, ent.Kind)
+	testutil.SemanticEqual(t, identRef("Item", "pkg"), ent.Identifier)
+	require.Equal(t, "T, U", ent.Generic)
+	require.Equal(t, "Service", ent.Stereotype.Value.Literal)
+	require.Equal(t, []string{"tag"}, ent.Tags)
+	require.Equal(t, "#red", l.Raw[ent.Style.Span.Start.Offset:ent.Style.Span.End.Offset])
+	require.True(t, l.AssertType(tokenizer.LBRACE))
+}
+
+func TestBadEntityDoesNotCloseContainer(t *testing.T) {
+	for _, input := range []string{
+		"class A as 123 }",
+		"class A }",
+		"class A {\n} }",
+	} {
+		t.Run(input, func(t *testing.T) {
+			source := "@startuml\npackage P {\n" + input + "\nclass Next\n@enduml"
+			diagram, err := NewParser(dialect.LaxDialect{}).Parse(source)
+			require.Error(t, err)
+			require.Len(t, diagram.Diagnostics, 2)
+			require.Len(t, diagram.Statements, 3)
+			pkg := diagram.Statements[1].(*ast.Container)
+			require.Len(t, pkg.Statements, 2)
+			require.IsType(t, &ast.BadStatement{}, pkg.Statements[0])
+			span := pkg.Statements[0].Span()
+			require.Equal(t, input, source[span.Start.Offset:span.End.Offset])
+			require.Same(t, pkg.Statements[0], diagram.Diagnostics[0].Node)
+			if input == "class A }" {
+				require.Contains(t, diagram.Diagnostics[0].Message, "unexpected trailing tokens")
+			}
+			require.Equal(t, "Next", pkg.Statements[1].(*ast.Entity).Identifier.EntityName())
+			require.ErrorIs(t, diagram.Diagnostics[1], ast.ErrUnclosedBlock)
+			require.Same(t, pkg, diagram.Diagnostics[1].Node)
+			require.Zero(t, pkg.RBrace)
+		})
+	}
+}
+
+func TestEntityHeaderErrorAtLineEnd(t *testing.T) {
+	const input = "@startuml\nclass A as ' missing alias\nclass Next\n@enduml"
+	diagram, err := NewParser(dialect.LaxDialect{}).Parse(input)
+	require.ErrorContains(t, err, "expected token for entity identifier or alias")
+	require.Len(t, diagram.Diagnostics, 1)
+	span := diagram.Diagnostics[0].Span
+	bad := diagram.Statements[1].(*ast.BadStatement)
+	require.Equal(t, tokenizer.SourceSpan{Start: bad.Span().End, End: bad.Span().End}, span)
+	require.Equal(t, "class A as", input[bad.Span().Start.Offset:bad.Span().End.Offset])
+	require.Len(t, bad.TrailingTrivia, 1)
+	require.Equal(t, "Next", diagram.Statements[2].(*ast.Entity).Identifier.EntityName())
+}
 
 func TestParseEntityVisibility(t *testing.T) {
 	diagram, err := NewParser(dialect.LaxDialect{}).Parse(`@startuml
@@ -44,35 +99,32 @@ const (
 
 func TestParseEntity(t *testing.T) {
 	tests := []struct {
-		name   string
-		input  string
-		bs     expectedBlockState
-		kwType keyword.KeywordKind
-		want   ast.Statement
+		name      string
+		input     string
+		bs        expectedBlockState
+		want      *ast.Entity
+		wantDiags []expectedDiag
 	}{
 		{
-			name:   "simple class",
-			input:  "class MyClass",
-			kwType: keyword.Class,
-			bs:     expectNoBlock,
+			name:  "simple class",
+			input: "class MyClass",
+			bs:    expectNoBlock,
 			want: &ast.Entity{
 				Identifier: identRef("MyClass"),
 				Kind:       ast.EntityClass,
 			},
 		},
 		{
-			name:   "abstract class",
-			input:  "abstract class MyAbstractClass",
-			kwType: keyword.Abstract,
+			name:  "abstract class",
+			input: "abstract class MyAbstractClass",
 			want: &ast.Entity{
 				Identifier: identRef("MyAbstractClass"),
 				Kind:       ast.EntityAbstractClass,
 			},
 		},
 		{
-			name:   "class with alias",
-			input:  "class MyClass as \"MC\"",
-			kwType: keyword.Class,
+			name:  "class with alias",
+			input: "class MyClass as \"MC\"",
 			want: &ast.Entity{
 				Identifier: identRef("MyClass"),
 				Alias:      tokString("MC"),
@@ -80,9 +132,8 @@ func TestParseEntity(t *testing.T) {
 			},
 		},
 		{
-			name:   "class with stereotype",
-			input:  "class MyClass <<Service>>",
-			kwType: keyword.Class,
+			name:  "class with stereotype",
+			input: "class MyClass <<Service>>",
 			want: &ast.Entity{
 				Identifier: identRef("MyClass"),
 				Kind:       ast.EntityClass,
@@ -90,9 +141,8 @@ func TestParseEntity(t *testing.T) {
 			},
 		},
 		{
-			name:   "class with color",
-			input:  "class MyClass #FF0000",
-			kwType: keyword.Class,
+			name:  "class with color",
+			input: "class MyClass #FF0000",
 			want: &ast.Entity{
 				Identifier: identRef("MyClass"),
 				Kind:       ast.EntityClass,
@@ -100,19 +150,26 @@ func TestParseEntity(t *testing.T) {
 			},
 		},
 		{
-			name:   "class with empty body",
-			input:  "class MyClass {\n}",
-			kwType: keyword.Class,
-			bs:     expectBlockClosed,
+			name:  "single-line empty body",
+			input: "class Next {}",
+			bs:    expectBlockClosed,
+			want: &ast.Entity{
+				Identifier: identRef("Next"),
+				Kind:       ast.EntityClass,
+			},
+		},
+		{
+			name:  "class with empty body",
+			input: "class MyClass {\n}",
+			bs:    expectBlockClosed,
 			want: &ast.Entity{
 				Identifier: identRef("MyClass"),
 				Kind:       ast.EntityClass,
 			},
 		},
 		{
-			name:   "class def with all modifiers",
-			input:  "class MyClass as \"MC\" <T> <<Database>> #FF0000",
-			kwType: keyword.Class,
+			name:  "class def with all modifiers",
+			input: "class MyClass as \"MC\" <T> <<Database>> #FF0000",
 			want: &ast.Entity{
 				Identifier: identRef("MyClass"),
 				Alias:      tokString("MC"),
@@ -123,10 +180,9 @@ func TestParseEntity(t *testing.T) {
 			},
 		},
 		{
-			name:   "class with field member",
-			input:  "class MyClass {\n  +field int\n}",
-			kwType: keyword.Class,
-			bs:     expectBlockClosed,
+			name:  "class with field member",
+			input: "class MyClass {\n  +field int\n}",
+			bs:    expectBlockClosed,
 			want: &ast.Entity{
 				Identifier: identRef("MyClass"),
 				Kind:       ast.EntityClass,
@@ -142,19 +198,17 @@ func TestParseEntity(t *testing.T) {
 			},
 		},
 		{
-			name:   "class with package separator",
-			input:  "class net.http.Client\n",
-			kwType: keyword.Class,
+			name:  "class with package separator",
+			input: "class net.http.Client\n",
 			want: &ast.Entity{
 				Identifier: identRef("Client", "net", "http"),
 				Kind:       ast.EntityClass,
 			},
 		},
 		{
-			name:   "sketch field inside body",
-			input:  "class MyClass {\n  untypedField\n}",
-			kwType: keyword.Class,
-			bs:     expectBlockClosed,
+			name:  "sketch field inside body",
+			input: "class MyClass {\n  untypedField\n}",
+			bs:    expectBlockClosed,
 			want: &ast.Entity{
 				Identifier: identRef("MyClass"),
 				Kind:       ast.EntityClass,
@@ -169,9 +223,8 @@ func TestParseEntity(t *testing.T) {
 			},
 		},
 		{
-			name:   "class with generic",
-			input:  "class List<T>",
-			kwType: keyword.Class,
+			name:  "class with generic",
+			input: "class List<T>",
 			want: &ast.Entity{
 				Identifier: identRef("List"),
 				Kind:       ast.EntityClass,
@@ -179,113 +232,52 @@ func TestParseEntity(t *testing.T) {
 			},
 		},
 		{
-			name:   "class with multiple generics",
-			input:  "class Map<K, V>",
-			kwType: keyword.Class,
+			name:  "class with multiple generics",
+			input: "class Map<K, V>",
 			want: &ast.Entity{
 				Identifier: identRef("Map"),
 				Kind:       ast.EntityClass,
 				Generic:    "K, V",
 			},
 		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			p := NewParser(dialect.NewGoDialect())
-			p.stream = stream.NewTokenStream(tc.input)
-			tok := p.stream.PeekAt(0)
-			require.Equal(t, tc.kwType, keyword.Classify(tok.Literal))
-
-			got, err := p.parseEntity()
-			require.NoError(t, err)
-			require.NotNil(t, got)
-
-			switch tc.bs {
-			case expectNoBlock:
-				assertBlockBodyless(t, got)
-			case expectBlockClosed:
-				assertBlockClosed(t, got)
-			case expectBlockUnclosed:
-				assertBlockUnclosed(t, got)
-			}
-
-			testutil.SemanticEqual(t, tc.want, got)
-		})
-	}
-}
-
-func TestParseEntity_Errors(t *testing.T) {
-	tests := []struct {
-		name      string
-		input     string
-		bs        expectedBlockState
-		wantDiags []expectedDiag
-		want      *ast.Entity
-	}{
 		{
-			name:  "class with invalid alias (not a string)",
-			input: "class MyClass as MC",
-			bs:    expectNoBlock,
-			wantDiags: []expectedDiag{
-				{
-					Severity: ast.SeverityError,
-					Msg:      "entity name already set",
-					Span: tokenizer.SourceSpan{
-						Start: tokenizer.Pos{Line: 0, Col: 17, Offset: 17},
-						End:   tokenizer.Pos{Line: 0, Col: 18, Offset: 19},
-					},
-				},
+			name:  "pre-stereotype tags",
+			input: "class Foo $tag1 $tag2 <<stereo>>",
+			want: &ast.Entity{
+				Identifier: identRef("Foo"),
+				Kind:       ast.EntityClass,
+				Tags:       []string{"tag1", "tag2"},
+				Stereotype: tokStereo("stereo"),
 			},
-			want: nil,
 		},
 		{
-			name:  "invalid alias",
-			input: "class MyClass as",
-			bs:    expectNoBlock,
-			wantDiags: []expectedDiag{
-				{
-					Severity: ast.SeverityError,
-					Msg:      "expected token for entity identifier or alias",
-					Span: tokenizer.SourceSpan{
-						Start: tokenizer.Pos{Line: 0, Col: 15, Offset: 16},
-						End:   tokenizer.Pos{Line: 0, Col: 15, Offset: 16},
-					},
-				},
+			name:  "post-stereotype tags",
+			input: "class Foo <<stereo>> $tag3",
+			want: &ast.Entity{
+				Identifier: identRef("Foo"),
+				Kind:       ast.EntityClass,
+				Tags:       []string{"tag3"},
+				Stereotype: tokStereo("stereo"),
 			},
-			want: nil,
 		},
 		{
-			name:  "unclosed stereotype",
-			input: "class MyClass <<Stereo",
-			bs:    expectNoBlock,
-			wantDiags: []expectedDiag{
-				{
-					Severity: ast.SeverityError,
-					Msg:      "unexpected EOF",
-					Span: tokenizer.SourceSpan{
-						Start: tokenizer.Pos{Line: 0, Col: 14, Offset: 14},
-						End:   tokenizer.Pos{Line: 0, Col: 21, Offset: 22},
-					},
-				},
+			name:  "pre-stereotype tags take precedence",
+			input: "class Foo $pre <<stereo>> $post",
+			want: &ast.Entity{
+				Identifier: identRef("Foo"),
+				Kind:       ast.EntityClass,
+				Tags:       []string{"pre"},
+				Stereotype: tokStereo("stereo"),
 			},
-			want: nil,
 		},
 		{
-			name:  "unclosed stereotype with generic already set",
-			input: "class MyClass<T> <<Stereo",
-			bs:    expectNoBlock,
-			wantDiags: []expectedDiag{
-				{
-					Severity: ast.SeverityError,
-					Msg:      "unexpected EOF",
-					Span: tokenizer.SourceSpan{
-						Start: tokenizer.Pos{Line: 0, Col: 17, Offset: 17},
-						End:   tokenizer.Pos{Line: 0, Col: 24, Offset: 25},
-					},
-				},
+			name:  "standalone tag",
+			input: "class Foo $alone",
+			want: &ast.Entity{
+				Identifier: identRef("Foo"),
+				Kind:       ast.EntityClass,
+				Tags:       []string{"alone"},
 			},
-			want: nil,
 		},
 		{
 			name:  "unclosed body",
@@ -338,20 +330,8 @@ func TestParseEntity_Errors(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{
-				stream:  stream.NewTokenStream(tc.input),
-				Dialect: dialect.NewGoDialect(),
-				ast:     &ast.Diagram{},
-			}
-			tok := p.stream.PeekAt(0)
-			require.Equal(t, keyword.Class, keyword.Classify(tok.Literal))
-
-			got, err := p.parseEntity()
-			if tc.want == nil {
-				require.Error(t, err)
-				require.Nil(t, got)
-				return
-			}
+			var diagnostics ast.DiagnosticList
+			got, err := parseEntity(stream.NewTokenStream(tc.input), ".", dialect.NewGoDialect(), &diagnostics)
 			require.NoError(t, err)
 			require.NotNil(t, got)
 
@@ -363,276 +343,60 @@ func TestParseEntity_Errors(t *testing.T) {
 			case expectBlockUnclosed:
 				assertBlockUnclosed(t, got)
 			}
+			assertDiagsEqual(t, tc.wantDiags, diagnostics, got)
 
-			assertDiagsEqual(t, tc.wantDiags, p.ast.Diagnostics, got)
 			testutil.SemanticEqual(t, tc.want, got)
 		})
 	}
 }
 
 func TestParseEntity_Recovery(t *testing.T) {
-	fieldMember := &ast.FieldDeclaration{
-		Visibility: ast.VisibilityPublic,
-		Field: &dialect.GoField{
-			Name: "field",
-			Type: dialect.NamedRef("int"),
-		},
-	}
-
-	tests := []struct {
-		name  string
-		input string
-		bs    expectedBlockState
-		want  *ast.Entity
-	}{
-		{
-			name:  "restore to opening brace on invalid alias with block",
-			input: "class MyClass as InvalidAlias {\n  +field int\n}\nclass NextClass",
-			bs:    expectBlockClosed,
-			want: &ast.Entity{
-				Identifier: identRef("MyClass"),
-				Kind:       ast.EntityClass,
-				Members:    []ast.Member{fieldMember},
-			},
-		},
-		{
-			name:  "restore to opening brace on invalid alias with extra tokens before block",
-			input: "class MyClass as InvalidAlias extra junk tokens {\n  +field int\n}\nclass NextClass",
-			bs:    expectBlockClosed,
-			want: &ast.Entity{
-				Identifier: identRef("MyClass"),
-				Kind:       ast.EntityClass,
-				Members:    []ast.Member{fieldMember},
-			},
-		},
-		{
-			name:  "restore to opening brace on bad name token with block",
-			input: "class 123 {\n  +field int\n}\nclass NextClass",
-			bs:    expectBlockClosed,
-			want: &ast.Entity{
-				Kind:    ast.EntityClass,
-				Members: []ast.Member{fieldMember},
-			},
-		},
-		{
-			name:  "restore to opening brace on unexpected member in target ref with block",
-			input: "class Foo.Bar() {\n  +field int\n}\nclass NextClass",
-			bs:    expectBlockClosed,
-			want: &ast.Entity{
-				Kind:    ast.EntityClass,
-				Members: []ast.Member{fieldMember},
-			},
-		},
-		{
-			name:  "restore to opening brace on unclosed stereotype with block",
-			input: "class MyClass <<unclosed {\n  +field int\n}\nclass NextClass",
-			bs:    expectBlockClosed,
-			want: &ast.Entity{
-				Identifier: identRef("MyClass"),
-				Kind:       ast.EntityClass,
-				Members:    []ast.Member{fieldMember},
-			},
-		},
-		{
-			name:  "restore to opening brace on unclosed generic with block",
-			input: "class MyClass <unclosed {\n  +field int\n}\nclass NextClass",
-			bs:    expectBlockClosed,
-			want: &ast.Entity{
-				Identifier: identRef("MyClass"),
-				Kind:       ast.EntityClass,
-				Members:    []ast.Member{fieldMember},
-			},
-		},
-		{
-			name:  "restore to opening brace on missing tag identifier with block",
-			input: "class MyClass $ {\n  +field int\n}\nclass NextClass",
-			bs:    expectBlockClosed,
-			want: &ast.Entity{
-				Identifier: identRef("MyClass"),
-				Kind:       ast.EntityClass,
-				Members:    []ast.Member{fieldMember},
-			},
-		},
-		{
-			name:  "restore to opening brace on bad alias with generic, tags, and stereotype",
-			input: "class MyClass as InvalidAlias <T> $tag <<stereo>> {\n  +field int\n}\nclass NextClass",
-			bs:    expectBlockClosed,
-			want: &ast.Entity{
-				Identifier: identRef("MyClass"),
-				Kind:       ast.EntityClass,
-				Members:    []ast.Member{fieldMember},
-			},
-		},
-		{
-			name:  "restore to opening brace on bad syntax with unclosed block",
-			input: "class MyClass as InvalidAlias {\n  +field int\n",
-			bs:    expectBlockUnclosed,
-			want: &ast.Entity{
-				Identifier: identRef("MyClass"),
-				Kind:       ast.EntityClass,
-				Members:    []ast.Member{fieldMember},
-			},
-		},
-		{
-			name:  "restore to opening brace preserving alias on unclosed generic with block",
-			input: "class MyClass as \"MC\" <unclosed {\n  +field int\n}\nclass NextClass",
-			bs:    expectBlockClosed,
-			want: &ast.Entity{
-				Identifier: identRef("MyClass"),
-				Alias:      tokString("MC"),
-				Kind:       ast.EntityClass,
-				Members:    []ast.Member{fieldMember},
-			},
-		},
-		{
-			name:  "restore to opening brace preserving generic on unclosed stereotype with block",
-			input: "class MyClass <T> <<unclosed {\n  +field int\n}\nclass NextClass",
-			bs:    expectBlockClosed,
-			want: &ast.Entity{
-				Identifier: identRef("MyClass"),
-				Kind:       ast.EntityClass,
-				Generic:    "T",
-				Members:    []ast.Member{fieldMember},
-			},
-		},
-		{
-			name:  "restore to newline on invalid alias without block",
-			input: "class MyClass as InvalidAlias\nclass NextClass",
-			bs:    expectNoBlock,
-			want: &ast.Entity{
-				Identifier: identRef("MyClass"),
-				Kind:       ast.EntityClass,
-			},
-		},
-		{
-			name:  "restore to newline on invalid alias with extra tokens without block",
-			input: "class MyClass as InvalidAlias extra junk tokens\nclass NextClass",
-			bs:    expectNoBlock,
-			want: &ast.Entity{
-				Identifier: identRef("MyClass"),
-				Kind:       ast.EntityClass,
-			},
-		},
-		{
-			name:  "restore to newline on bad name token without block",
-			input: "class 123 extra junk\nclass NextClass",
-			bs:    expectNoBlock,
-			want: &ast.Entity{
-				Kind: ast.EntityClass,
-			},
-		},
-		{
-			name:  "restore to newline on unexpected member in target ref without block",
-			input: "class Foo.Bar() extra junk\nclass NextClass",
-			bs:    expectNoBlock,
-			want: &ast.Entity{
-				Kind: ast.EntityClass,
-			},
-		},
-		{
-			name:  "restore to newline on unclosed generic without block",
-			input: "class MyClass <unclosed generic\nclass NextClass",
-			bs:    expectNoBlock,
-			want: &ast.Entity{
-				Identifier: identRef("MyClass"),
-				Kind:       ast.EntityClass,
-			},
-		},
-		{
-			name:  "restore to newline on unclosed stereotype without block",
-			input: "class MyClass <<unclosed stereotype\nclass NextClass",
-			bs:    expectNoBlock,
-			want: &ast.Entity{
-				Identifier: identRef("MyClass"),
-				Kind:       ast.EntityClass,
-			},
-		},
-		{
-			name:  "restore to newline on missing tag identifier without block",
-			input: "class MyClass $\nclass NextClass",
-			bs:    expectNoBlock,
-			want: &ast.Entity{
-				Identifier: identRef("MyClass"),
-				Kind:       ast.EntityClass,
-			},
-		},
-		{
-			name:  "restore to newline on invalid tag token without block",
-			input: "class MyClass $123\nclass NextClass",
-			bs:    expectNoBlock,
-			want: &ast.Entity{
-				Identifier: identRef("MyClass"),
-				Kind:       ast.EntityClass,
-			},
-		},
-		{
-			name:  "restore to newline on bad alias with generic, tags, and stereotype",
-			input: "class MyClass as InvalidAlias <T> $tag <<stereo>>\nclass NextClass",
-			bs:    expectNoBlock,
-			want: &ast.Entity{
-				Identifier: identRef("MyClass"),
-				Kind:       ast.EntityClass,
-			},
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			p := NewParser(dialect.NewGoDialect())
-			p.stream = stream.NewTokenStream(tc.input)
-			tok := p.stream.PeekAt(0)
-			require.Equal(t, keyword.Class, keyword.Classify(tok.Literal))
-
-			got, err := p.parseEntity()
-			if err != nil {
-				require.Nil(t, got)
-				return
-			}
-			require.NoError(t, err)
-			require.NotNil(t, got)
-			require.True(t, p.ast.HasErrors(), "expected parser to record diagnostics on bad syntax")
-
-			switch tc.bs {
-			case expectNoBlock:
-				assertBlockBodyless(t, got)
-			case expectBlockClosed:
-				assertBlockClosed(t, got)
-			case expectBlockUnclosed:
-				assertBlockUnclosed(t, got)
-			}
-
-			testutil.SemanticEqual(t, tc.want, got)
-
-			if tc.bs == expectBlockUnclosed {
-				require.True(t, p.stream.AssertType(tokenizer.EOF), "expected stream to reach EOF on unclosed block")
-			} else {
-				nextTok := p.stream.PeekAt(0)
-				require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
-				nextEnt, err := p.parseEntity()
-				require.NoError(t, err)
-				require.NotNil(t, nextEnt)
-				require.Equal(t, "NextClass", nextEnt.Identifier.EntityName())
-			}
+	for _, tc := range []struct{ input, message, highlight string }{
+		{"class MyClass as MC", "entity name already set", "MC"},
+		{"class MyClass as", "expected token for entity identifier or alias", ""},
+		{"class MyClass as InvalidAlias {", "entity name already set", "InvalidAlias"},
+		{"class 123 {", "expected token for entity identifier or alias", "123"},
+		{"class Foo.Bar() {", "entity name contains unexpected member", "Foo"},
+		{"class MyClass <<unclosed {", "unexpected EOF", "class MyClass <<unclosed {"},
+		{"class MyClass <unclosed {", "unexpected EOF", "class MyClass <unclosed {"},
+		{"class MyClass $ {", "expected identifier", "$"},
+		{"class MyClass <unclosed generic", "unexpected EOF", "class MyClass <unclosed generic"},
+		{"class MyClass <<Stereo", "unexpected EOF", "class MyClass <<Stereo"},
+		{"class MyClass<T> <<Stereo", "unexpected EOF", "class MyClass<T> <<Stereo"},
+		{"class MyClass $", "expected identifier", "$"},
+		{"class MyClass $123", "expected identifier", "$"},
+		{"class A @enduml", "unexpected trailing tokens", "@enduml"},
+		{"class A { id int }", "entity members must start on a new line", "id"},
+		{"class A { {static}", "entity members must start on a new line", "{"},
+		{"class A { id int", "entity members must start on a new line", "id"},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			input := "@startuml\n" + tc.input + "\nclass NextClass\n@enduml"
+			diagram, err := NewParser(dialect.NewGoDialect()).Parse(input)
+			require.ErrorContains(t, err, tc.message)
+			require.Len(t, diagram.Diagnostics, 1)
+			require.Len(t, diagram.Statements, 4)
+			bad := diagram.Statements[1].(*ast.BadStatement)
+			require.Equal(t, tc.input, input[bad.Span().Start.Offset:bad.Span().End.Offset])
+			diag := diagram.Diagnostics[0]
+			require.Same(t, bad, diag.Node)
+			require.Equal(t, ast.SeverityError, diag.Severity)
+			require.Equal(t, tc.highlight, input[diag.Span.Start.Offset:diag.Span.End.Offset])
+			require.Equal(t, "NextClass", diagram.Statements[2].(*ast.Entity).Identifier.EntityName())
 		})
 	}
 }
 
 func TestParseFieldOrMethod(t *testing.T) {
 	tests := []struct {
-		name        string
-		input       string
-		entryType   tokenizer.TokenType
-		initialName string
-		want        ast.Member
-		expectErr   bool
+		name      string
+		input     string
+		want      ast.Member
+		expectErr bool
 	}{
-		// Terminate fields with a newline because
-		// parser will only stop collection when it sees a newline
 		{
-			name:        "simple field",
-			input:       "name int\n",
-			entryType:   tokenizer.IDENTIFIER,
-			initialName: "name",
+			name:  "simple field",
+			input: "name int\n",
 			want: &ast.FieldDeclaration{
 				Field: &dialect.GoField{
 					Name: "name",
@@ -641,10 +405,8 @@ func TestParseFieldOrMethod(t *testing.T) {
 			},
 		},
 		{
-			name:        "pointer field",
-			input:       "name *MyType\n",
-			entryType:   tokenizer.IDENTIFIER,
-			initialName: "name",
+			name:  "pointer field",
+			input: "name *MyType\n",
 			want: &ast.FieldDeclaration{
 				Field: &dialect.GoField{
 					Name: "name",
@@ -653,10 +415,8 @@ func TestParseFieldOrMethod(t *testing.T) {
 			},
 		},
 		{
-			name:        "slice field",
-			input:       "name []int\n",
-			entryType:   tokenizer.IDENTIFIER,
-			initialName: "name",
+			name:  "slice field",
+			input: "name []int\n",
 			want: &ast.FieldDeclaration{
 				Field: &dialect.GoField{
 					Name: "name",
@@ -665,10 +425,8 @@ func TestParseFieldOrMethod(t *testing.T) {
 			},
 		},
 		{
-			name:        "simple method",
-			input:       "Method()\n",
-			entryType:   tokenizer.IDENTIFIER,
-			initialName: "Method",
+			name:  "simple method",
+			input: "Method()\n",
 			want: &ast.MethodDeclaration{
 				Method: &dialect.GoMethod{
 					Name: "Method",
@@ -676,10 +434,8 @@ func TestParseFieldOrMethod(t *testing.T) {
 			},
 		},
 		{
-			name:        "method with parameters and return",
-			input:       "Method(a int) error\n",
-			entryType:   tokenizer.IDENTIFIER,
-			initialName: "Method",
+			name:  "method with parameters and return",
+			input: "Method(a int) error\n",
 			want: &ast.MethodDeclaration{
 				Method: &dialect.GoMethod{
 					Name: "Method",
@@ -693,10 +449,8 @@ func TestParseFieldOrMethod(t *testing.T) {
 			},
 		},
 		{
-			name:        "method defined as method modifier but no params",
-			input:       "{method} Method()\n",
-			entryType:   tokenizer.LBRACE,
-			initialName: "",
+			name:  "method defined as method modifier but no params",
+			input: "{method} Method()\n",
 			want: &ast.MethodDeclaration{
 				Modifiers: []string{"method"},
 				Method: &dialect.GoMethod{
@@ -705,18 +459,14 @@ func TestParseFieldOrMethod(t *testing.T) {
 			},
 		},
 		{
-			name:        "both field and method modifiers",
-			input:       "{field} {method} Name()\n",
-			entryType:   tokenizer.LBRACE,
-			initialName: "",
-			want:        nil,
-			expectErr:   true,
+			name:      "both field and method modifiers",
+			input:     "{field} {method} Name()\n",
+			want:      nil,
+			expectErr: true,
 		},
 		{
-			name:        "sketch field without type",
-			input:       "name\n",
-			entryType:   tokenizer.IDENTIFIER,
-			initialName: "name",
+			name:  "sketch field without type",
+			input: "name\n",
 			want: &ast.FieldDeclaration{
 				Field: &dialect.GoField{
 					Name: "name",
@@ -726,31 +476,22 @@ func TestParseFieldOrMethod(t *testing.T) {
 			expectErr: false,
 		},
 		{
-			name:        "invalid field (invalid syntax)",
-			input:       "name : int\n",
-			entryType:   tokenizer.IDENTIFIER,
-			initialName: "name",
-			want:        nil,
-			expectErr:   true,
+			name:      "invalid field (invalid syntax)",
+			input:     "name : int\n",
+			want:      nil,
+			expectErr: true,
 		},
 		{
-			name:        "invalid method (unclosed param parenthesis)",
-			input:       "Method(a int\n",
-			entryType:   tokenizer.IDENTIFIER,
-			initialName: "Method",
-			want:        nil,
-			expectErr:   true,
+			name:      "invalid method (unclosed param parenthesis)",
+			input:     "Method(a int\n",
+			want:      nil,
+			expectErr: true,
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			l := stream.NewTokenStream(tc.input).EmitLine()
-			entryTok := l.Peek()
-			require.Equal(t, tc.entryType, entryTok.Type)
-			if entryTok.Type == tokenizer.IDENTIFIER {
-				require.Equal(t, tc.initialName, entryTok.Literal)
-			}
 			got, err := parseFieldOrMethod(&l, dialect.NewGoDialect())
 			if tc.expectErr {
 				require.Error(t, err)
@@ -764,10 +505,10 @@ func TestParseFieldOrMethod(t *testing.T) {
 
 func TestParseEntityMember(t *testing.T) {
 	tt := []struct {
-		name      string
-		input     string
-		want      ast.Member
-		expectErr bool
+		name    string
+		input   string
+		want    ast.Member
+		wantErr string
 	}{
 		{
 			name:  "class separator dots",
@@ -820,30 +561,39 @@ func TestParseEntityMember(t *testing.T) {
 			},
 		},
 		{
-			name:      "unclosed modifier",
-			input:     "{field myField int",
-			expectErr: true,
+			name:    "unclosed modifier",
+			input:   "{field myField int",
+			wantErr: "unexpected EOF",
 		},
 		{
-			name:      "unexpected token in body",
-			input:     "@invalid",
-			expectErr: true,
+			name:    "unexpected token in body",
+			input:   "@invalid",
+			wantErr: "expected identifier for a field name",
+		},
+		{
+			name:    "misplaced closing brace",
+			input:   "{static} name int }",
+			wantErr: "closing brace must start a new line",
 		},
 	}
 
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
-			input := "@startuml\nclass Example {\n" + tc.input + "\nnext int\n}\n@enduml"
-			diagram, err := NewParser(dialect.NewGoDialect()).Parse(input)
-			require.NotNil(t, diagram)
-			members := diagram.Statements[1].(*ast.Entity).Members
+			ts := stream.NewTokenStream("class Example {\n" + tc.input + "\nnext int\n}\nclass Next {}")
+			var diagnostics ast.DiagnosticList
+			ent, err := parseEntity(ts, ".", dialect.NewGoDialect(), &diagnostics)
+			require.NoError(t, err)
+			assertBlockClosed(t, ent)
+			require.Equal(t, "class Next {}", ts.PeekLine().Raw)
+			members := ent.Members
 			require.Len(t, members, 2)
 			require.Equal(t, "next", members[1].(*ast.FieldDeclaration).Field.(*dialect.GoField).Name)
-			if tc.expectErr {
-				require.Error(t, err)
+			if tc.wantErr != "" {
+				require.Len(t, diagnostics, 1)
+				require.Contains(t, diagnostics[0].Message, tc.wantErr)
 				require.IsType(t, &ast.BadMember{}, members[0])
 			} else {
-				require.NoError(t, err)
+				require.Empty(t, diagnostics)
 				testutil.SemanticEqual(t, tc.want, members[0])
 			}
 		})
@@ -851,16 +601,17 @@ func TestParseEntityMember(t *testing.T) {
 }
 
 func TestEntityMemberDialectFallback(t *testing.T) {
-	diagram, err := NewParser(dialect.LaxDialect{}).Parse(`@startuml
-class Example {
+	ts := stream.NewTokenStream(`class Example {
 -- Foo
 @custom
 -- Public -- Methods ---
 {static} name
-}
-@enduml`)
+}`)
+	var diagnostics ast.DiagnosticList
+	ent, err := parseEntity(ts, ".", dialect.LaxDialect{}, &diagnostics)
 	require.NoError(t, err)
-	members := diagram.Statements[1].(*ast.Entity).Members
+	require.Empty(t, diagnostics)
+	members := ent.Members
 	require.Len(t, members, 4)
 	testutil.SemanticEqual(t, &ast.FieldDeclaration{
 		Visibility: ast.VisibilityPrivate,
@@ -874,31 +625,8 @@ class Example {
 	}, members[3])
 }
 
-func TestEntityMemberLineBoundaries(t *testing.T) {
-	for _, tc := range []struct {
-		input string
-		want  string
-	}{
-		{"class Foo {}", ""},
-		{"class Foo { name int\n}", "entity members must start on a new line"},
-		{"class Foo {\n{static} name int }", "closing brace must start a new line"},
-		{"class Foo { name int }", "entity members must start on a new line"},
-	} {
-		t.Run(tc.input, func(t *testing.T) {
-			diagram, err := NewParser(dialect.LaxDialect{}).Parse("@startuml\n" + tc.input + "\nclass Next\n@enduml")
-			if tc.want == "" {
-				require.NoError(t, err)
-			} else {
-				require.ErrorContains(t, err, tc.want)
-			}
-			require.Len(t, diagram.Statements, 4)
-			require.Equal(t, "Next", diagram.Statements[2].(*ast.Entity).Identifier.EntityName())
-		})
-	}
-}
-
 func TestInlineMemberRejectsClosingBrace(t *testing.T) {
-	diagram, err := NewParser(dialect.LaxDialect{}).Parse("@startuml\npackage Foo {\nUser : +id int }\nclass Next\n@enduml")
+	diagram, err := NewParser(dialect.LaxDialect{}).Parse("@startuml\npackage Foo {\nUser : +id int }\n}\nclass Next\n@enduml")
 	require.ErrorContains(t, err, "closing brace must start a new line")
 	require.Len(t, diagram.Diagnostics, 1)
 	require.Len(t, diagram.Statements, 4)
@@ -1041,161 +769,68 @@ func TestParseInlineMember_Errors(t *testing.T) {
 }
 
 func TestParseInlineMember_Recovery(t *testing.T) {
-	t.Run("statement level recovers past malformed inline member", func(t *testing.T) {
-		input := "User : !@#$ invalid syntax\nValidB : +name string\n"
+	for _, tc := range []struct {
+		input  string
+		target ast.TargetRef
+		next   string
+	}{
+		{"User : !@#$ invalid syntax", identRef("User"), "ValidB : +name string"},
+		{"User :", identRef("User"), "class Order"},
+		{"net.http.Client : !@#$ bad", identRef("Client", "net", "http"), "class Order"},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			diagram, err := NewParser(dialect.NewGoDialect()).Parse("@startuml\n" + tc.input + "\n" + tc.next + "\n@enduml")
+			require.Error(t, err)
+			require.Len(t, diagram.Diagnostics, 1)
+			require.Len(t, diagram.Statements, 4)
+			im := diagram.Statements[1].(*ast.InlineMember)
+			testutil.SemanticEqual(t, tc.target, im.Target)
+			require.Nil(t, im.Member)
+			require.Same(t, im, diagram.Diagnostics[0].Node)
+			if tc.next == "class Order" {
+				require.Equal(t, "Order", diagram.Statements[2].(*ast.Entity).Identifier.EntityName())
+			} else {
+				next := diagram.Statements[2].(*ast.InlineMember)
+				require.Equal(t, "ValidB", next.Target.EntityName())
+				require.NotNil(t, next.Member)
+			}
+		})
+	}
+}
 
-		p := Parser{
-			stream:  stream.NewTokenStream(input),
-			Dialect: dialect.NewGoDialect(),
-			ast:     &ast.Diagram{},
-		}
-		stmt, err := p.parseDiagramStatement()
-		require.NoError(t, err)
-		imUser := stmt.(*ast.InlineMember)
-		require.Equal(t, "User", imUser.Target.EntityName())
-		testutil.SemanticEqual(t, identRef("User"), imUser.Target)
-		require.Nil(t, imUser.Member)
-		require.True(t, p.ast.HasErrors(), "expected parser to record diagnostics on bad syntax")
-		require.Len(t, p.ast.Diagnostics, 1)
-
-		require.Equal(t, "ValidB", p.stream.PeekAt(0).Literal)
-		stmt, err = p.parseDiagramStatement()
-		require.NoError(t, err)
-		imB := stmt.(*ast.InlineMember)
-		require.Equal(t, "ValidB", imB.Target.EntityName())
-		require.NotNil(t, imB.Member)
-	})
-
-	t.Run("container level recovers past malformed inline member in body", func(t *testing.T) {
-		input := `package mypkg {
+func TestContainerInlineMemberRecovery(t *testing.T) {
+	input := `package mypkg {
   First : +a int
   User : !@#$ invalid
   Second : +b string
 }`
 
-		p := Parser{
-			stream:  stream.NewTokenStream(input),
-			Dialect: dialect.NewGoDialect(),
-			ast:     &ast.Diagram{},
-		}
-		cont, err := p.parseContainer()
-		require.NoError(t, err)
-
-		require.NotNil(t, cont)
-		require.True(t, p.ast.HasErrors(), "expected parser to record diagnostics on bad syntax in container")
-		require.Len(t, p.ast.Diagnostics, 1)
-
-		require.Len(t, cont.Statements, 3)
-
-		imFirst, ok := cont.Statements[0].(*ast.InlineMember)
-		require.True(t, ok)
-		require.Equal(t, "First", imFirst.Target.EntityName())
-
-		imUser, ok := cont.Statements[1].(*ast.InlineMember)
-		require.True(t, ok, "malformed inline member in container should be preserved as *ast.InlineMember")
-		require.Equal(t, "User", imUser.Target.EntityName())
-		require.Nil(t, imUser.Member)
-
-		imSecond, ok := cont.Statements[2].(*ast.InlineMember)
-		require.True(t, ok)
-		require.Equal(t, "Second", imSecond.Target.EntityName())
-	})
-
-	t.Run("empty inline member at newline records diagnostic and parses subsequent entity", func(t *testing.T) {
-		input := "User :\nclass Order\n"
-
-		p := Parser{
-			stream:  stream.NewTokenStream(input),
-			Dialect: dialect.NewGoDialect(),
-			ast:     &ast.Diagram{},
-		}
-		stmt, err := p.parseDiagramStatement()
-		require.NoError(t, err)
-		imUser := stmt.(*ast.InlineMember)
-		require.Equal(t, "User", imUser.Target.EntityName())
-		testutil.SemanticEqual(t, identRef("User"), imUser.Target)
-		require.Nil(t, imUser.Member)
-		require.True(t, p.ast.HasErrors(), "expected parser to record diagnostics on bad syntax")
-		require.Len(t, p.ast.Diagnostics, 1)
-
-		nextTok := p.stream.PeekAt(0)
-		require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
-		nextEnt, err := p.parseEntity()
-		require.NoError(t, err)
-		require.NotNil(t, nextEnt)
-		require.Equal(t, "Order", nextEnt.Identifier.EntityName())
-	})
-
-	t.Run("qualified target inline member error recovers to parse subsequent statement", func(t *testing.T) {
-		input := "net.http.Client : !@#$ bad\nclass Server\n"
-
-		p := NewParser(dialect.NewGoDialect())
-		p.stream = stream.NewTokenStream(input)
-		stmt, err := p.parseDiagramStatement()
-		require.NoError(t, err)
-		imClient := stmt.(*ast.InlineMember)
-		require.Equal(t, "Client", imClient.Target.EntityName())
-		testutil.SemanticEqual(t, identRef("Client", "net", "http"), imClient.Target)
-		require.Nil(t, imClient.Member)
-		require.True(t, p.ast.HasErrors(), "expected parser to record diagnostics on bad syntax")
-		require.Len(t, p.ast.Diagnostics, 1)
-
-		nextTok := p.stream.PeekAt(0)
-		require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
-		nextEnt, err := p.parseEntity()
-		require.NoError(t, err)
-		require.NotNil(t, nextEnt)
-		require.Equal(t, "Server", nextEnt.Identifier.EntityName())
-	})
-}
-
-func TestParseEntityAndContainerTags(t *testing.T) {
-	tests := []struct {
-		name       string
-		input      string
-		wantStereo *ast.Stereotype
-		wantTags   []string
-	}{
-		{
-			name:       "pre-stereotype tags",
-			input:      "class Foo $tag1 $tag2 <<stereo>>\n",
-			wantStereo: tokStereo("stereo"),
-			wantTags:   []string{"tag1", "tag2"},
-		},
-		{
-			name:       "post-stereotype tags",
-			input:      "class Foo <<stereo>> $tag3\n",
-			wantStereo: tokStereo("stereo"),
-			wantTags:   []string{"tag3"},
-		},
-		{
-			name:       "precedence: pre-stereotype tags override post-stereotype tags",
-			input:      "class Foo $pre <<stereo>> $post\n",
-			wantStereo: tokStereo("stereo"),
-			wantTags:   []string{"pre"},
-		},
-		{
-			name:       "standalone tag without stereotype",
-			input:      "class Foo $alone\n",
-			wantStereo: nil,
-			wantTags:   []string{"alone"},
-		},
+	p := Parser{
+		stream:  stream.NewTokenStream(input),
+		Dialect: dialect.NewGoDialect(),
+		ast:     &ast.Diagram{},
 	}
+	cont, err := p.parseContainer()
+	require.NoError(t, err)
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{
-				stream:  stream.NewTokenStream(tc.input),
-				Dialect: dialect.NewGoDialect(),
-				ast:     &ast.Diagram{},
-			}
-			got, err := p.parseEntity()
-			require.NoError(t, err)
-			require.NotNil(t, got)
-			testutil.SemanticEqual(t, tc.wantStereo, got.Stereotype)
-			require.Equal(t, tc.wantTags, got.Tags)
-		})
-	}
+	require.NotNil(t, cont)
+	require.True(t, p.ast.HasErrors(), "expected parser to record diagnostics on bad syntax in container")
+	require.Len(t, p.ast.Diagnostics, 1)
+
+	require.Len(t, cont.Statements, 3)
+
+	imFirst, ok := cont.Statements[0].(*ast.InlineMember)
+	require.True(t, ok)
+	require.Equal(t, "First", imFirst.Target.EntityName())
+
+	imUser, ok := cont.Statements[1].(*ast.InlineMember)
+	require.True(t, ok, "malformed inline member in container should be preserved as *ast.InlineMember")
+	require.Equal(t, "User", imUser.Target.EntityName())
+	require.Nil(t, imUser.Member)
+
+	imSecond, ok := cont.Statements[2].(*ast.InlineMember)
+	require.True(t, ok)
+	require.Equal(t, "Second", imSecond.Target.EntityName())
 }
 
 func TestEntityStyle_Span(t *testing.T) {
@@ -1243,13 +878,10 @@ func TestEntityStyle_Span(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{
-				stream:  stream.NewTokenStream(tc.input),
-				Dialect: dialect.NewGoDialect(),
-				ast:     &ast.Diagram{},
-			}
-			got, err := p.parseEntity()
+			l := stream.NewTokenStream(tc.input).EmitLine()
+			got, err := parseEntityHeader(&l, ".")
 			require.NoError(t, err)
+			require.True(t, l.AssertEnd())
 			require.NotNil(t, got)
 			require.NotNil(t, got.Style)
 			gotSpan := tc.input[got.Style.Span.Start.Offset:got.Style.Span.End.Offset]

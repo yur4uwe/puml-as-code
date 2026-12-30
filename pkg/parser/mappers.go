@@ -6,12 +6,7 @@ import (
 	"yur4uwe/pac/pkg/tokenizer/keyword"
 )
 
-func (p *Parser) mapTokenToEntityKind(tok tokenizer.Token) ast.EntityKind {
-	kw := keyword.Classify(tok.Literal)
-	if _, ok := p.stream.TryConsumeKW(keyword.Class); kw == keyword.Abstract && ok {
-		return ast.EntityAbstractClass
-	}
-
+func mapKeywordToEntityKind(kw keyword.KeywordKind) ast.EntityKind {
 	switch kw {
 	case keyword.Class:
 		return ast.EntityClass

@@ -6,16 +6,18 @@ import (
 	"log"
 
 	"yur4uwe/pac/pkg/parser/ast"
+	"yur4uwe/pac/pkg/parser/dialect"
 	"yur4uwe/pac/pkg/stream"
 	"yur4uwe/pac/pkg/tokenizer"
 	"yur4uwe/pac/pkg/tokenizer/keyword"
 )
 
-func (p *Parser) parseEntityStyle() (*ast.EntityStyle, tokenizer.SourceSpan, error) {
-	p.stream.Emit() // #
+func parseEntityStyle(l *stream.Line) (*ast.EntityStyle, error) {
 	entStyle := &ast.EntityStyle{}
+	entStyle.Span.Start = l.Emit().Span.Start // #
+	defer func() { entStyle.Span.End = l.Prev().Span.End }()
 
-	tokenAfterHash := p.stream.PeekAt(0)
+	tokenAfterHash := l.Peek()
 	if tokenAfterHash.Type != tokenizer.IDENTIFIER && tokenAfterHash.Type != tokenizer.NUMBER {
 		goto trailingLine
 	}
@@ -24,60 +26,59 @@ func (p *Parser) parseEntityStyle() (*ast.EntityStyle, tokenizer.SourceSpan, err
 	switch tokenAfterHash.Literal {
 	case "back", "header", "line", "text":
 	default:
-		bg, err := parseColorExpr(p.stream)
+		bg, err := parseColorExpr(l)
 		if err != nil {
-			return entStyle, p.stream.LastSemanticToken().Span, err
+			return nil, err
 		}
 		entStyle.Background = bg
-		if _, ok := p.stream.TryConsumeType(tokenizer.SEMICOLON); !ok {
+		if _, ok := l.TryConsumeType(tokenizer.SEMICOLON); !ok {
 			goto trailingLine
 		}
 	}
 
 	// Remaining items: strictly target:color pairs
 	for {
-		tok, ok := p.stream.TryConsumeType(tokenizer.IDENTIFIER)
+		tok, ok := l.TryConsumeType(tokenizer.IDENTIFIER)
 		if !ok {
-			return entStyle, tok.Span, fmt.Errorf("unexpected token describing entity colorable target: %s(%s)", tok.Type, tok.Literal)
+			return nil, fmt.Errorf("unexpected token describing entity colorable target: %s(%s)", tok.Type, tok.Literal)
 		}
 
 		targetKind := ""
 		switch tok.Literal {
 		case "line":
 			targetKind = tok.Literal
-			if _, ok = p.stream.TryConsumeType(tokenizer.DOT); !ok {
+			if _, ok = l.TryConsumeType(tokenizer.DOT); !ok {
 				break // no dot — fall through to colon:color
 			}
 
-			lineStyleTok, ok := p.stream.TryConsumeType(tokenizer.IDENTIFIER)
+			lineStyleTok, ok := l.TryConsumeType(tokenizer.IDENTIFIER)
 			if !ok {
-				return entStyle, lineStyleTok.Span, fmt.Errorf("unexpected token describing line style: %s(%s)", lineStyleTok.Type, lineStyleTok.Literal)
+				return nil, fmt.Errorf("unexpected token describing line style: %s(%s)", lineStyleTok.Type, lineStyleTok.Literal)
 			}
 
 			ls, err := ast.LineStyleString(lineStyleTok.Literal)
 			if err != nil {
-				return entStyle, lineStyleTok.Span, err
+				return nil, err
 			}
 			entStyle.LineStyle = ls
 
-			if _, ok := p.stream.TryConsumeType(tokenizer.SEMICOLON); ok {
+			if _, ok := l.TryConsumeType(tokenizer.SEMICOLON); ok {
 				continue
 			}
 			// no semicolon — fall through to parse optional :color
 		case "back", "header", "text":
 			targetKind = tok.Literal
 		default:
-			return entStyle, tok.Span, fmt.Errorf("unexpected value for color target specifier: %s", tok.Literal)
+			return nil, fmt.Errorf("unexpected value for color target specifier: %s", tok.Literal)
 		}
 
-		if _, ok := p.stream.TryConsumeType(tokenizer.COLON); !ok {
-			peekTok := p.stream.PeekAt(0)
-			return entStyle, peekTok.Span, errors.New("missing colon after specified color target")
+		if _, ok := l.TryConsumeType(tokenizer.COLON); !ok {
+			return nil, errors.New("missing colon after specified color target")
 		}
 
-		expr, err := parseColorExpr(p.stream)
+		expr, err := parseColorExpr(l)
 		if err != nil {
-			return entStyle, p.stream.LastSemanticToken().Span, err
+			return nil, err
 		}
 
 		switch targetKind {
@@ -91,68 +92,68 @@ func (p *Parser) parseEntityStyle() (*ast.EntityStyle, tokenizer.SourceSpan, err
 			entStyle.Background = expr
 		}
 
-		if _, ok := p.stream.TryConsumeType(tokenizer.SEMICOLON); !ok {
+		if _, ok := l.TryConsumeType(tokenizer.SEMICOLON); !ok {
 			break
 		}
 	}
 
 trailingLine:
 	// Trailing ##[lineStyle]lineColor after #color or composite styles
-	if p.stream.AssertTypeSeq(tokenizer.HASH, tokenizer.HASH) {
-		p.stream.Emit() // consume first #
+	if l.AssertType(tokenizer.HASH) && l.PeekAt(1).Type == tokenizer.HASH {
+		l.Emit() // consume first #
 	}
 
-	if _, ok := p.stream.TryConsumeType(tokenizer.HASH); ok {
-		if _, ok := p.stream.TryConsumeType(tokenizer.LBRACKET); ok {
-			lineStyleTok, ok := p.stream.TryConsumeType(tokenizer.IDENTIFIER)
+	if _, ok := l.TryConsumeType(tokenizer.HASH); ok {
+		if _, ok := l.TryConsumeType(tokenizer.LBRACKET); ok {
+			lineStyleTok, ok := l.TryConsumeType(tokenizer.IDENTIFIER)
 			if !ok {
-				return entStyle, lineStyleTok.Span, fmt.Errorf("unexpected token describing line style: %s(%s)", lineStyleTok.Type, lineStyleTok.Literal)
+				return nil, fmt.Errorf("unexpected token describing line style: %s(%s)", lineStyleTok.Type, lineStyleTok.Literal)
 			}
 
 			ls, err := ast.LineStyleString(lineStyleTok.Literal)
 			if err != nil {
-				return entStyle, lineStyleTok.Span, err
+				return nil, err
 			}
 			entStyle.LineStyle = ls
 
-			if _, ok := p.stream.TryConsumeType(tokenizer.RBRACKET); !ok {
-				peekTok := p.stream.PeekAt(0)
-				return entStyle, peekTok.Span, fmt.Errorf("unexpected token in line style syntax: %s(%s)", peekTok.Type, peekTok.Literal)
+			if _, ok := l.TryConsumeType(tokenizer.RBRACKET); !ok {
+				peekTok := l.Peek()
+				return nil, fmt.Errorf("unexpected token in line style syntax: %s(%s)", peekTok.Type, peekTok.Literal)
 			}
 		}
 
-		lineColorTok := p.stream.PeekAt(0)
+		lineColorTok := l.Peek()
 		if lineColorTok.Type != tokenizer.IDENTIFIER && lineColorTok.Type != tokenizer.NUMBER {
-			return entStyle, lineColorTok.Span, fmt.Errorf("unexpected token describing line color: %s(%s)", lineColorTok.Type, lineColorTok.Literal)
+			return nil, fmt.Errorf("unexpected token describing line color: %s(%s)", lineColorTok.Type, lineColorTok.Literal)
 		}
 
-		entStyle.LineColor = ast.FromToken(p.stream.Emit())
-		return entStyle, tokenizer.SourceSpan{}, nil
+		entStyle.LineColor = ast.FromToken(l.Emit())
+		return entStyle, nil
 	}
 
 	switch tokenAfterHash.Type {
 	case tokenizer.IDENTIFIER, tokenizer.NUMBER, tokenizer.HASH:
 	default:
-		return entStyle, tokenAfterHash.Span, fmt.Errorf("unexpected token in style declaration: %s(%s)", tokenAfterHash.Type, tokenAfterHash.Literal)
+		return nil, fmt.Errorf("unexpected token in style declaration: %s(%s)", tokenAfterHash.Type, tokenAfterHash.Literal)
 	}
 
-	return entStyle, tokenizer.SourceSpan{}, nil
+	return entStyle, nil
 }
 
-func (p *Parser) setAliasAndName(ent *ast.Entity) error {
-	nameOrAlias := p.stream.PeekAt(0)
+func setAliasAndName(l *stream.Line, separator string, ent *ast.Entity) error {
+	nameOrAlias := l.Peek()
 	switch nameOrAlias.Type {
 	case tokenizer.STRING:
 		if !ent.Alias.IsZero() {
 			return NewParserError(nameOrAlias, "entity alias already set")
 		}
-		ent.Alias = ast.IdentFromToken(p.stream.Emit())
+		ent.Alias = ast.IdentFromToken(l.Emit())
 		return nil
 	case tokenizer.IDENTIFIER:
 		if !ent.Identifier.Name.IsZero() {
 			return NewParserError(nameOrAlias, "entity name already set")
 		}
-		targetRef, err := parseTargetRef(p.stream, p.separator)
+		targetRef, err := parseTargetRef(l, separator)
 		if err != nil {
 			return err
 		}
@@ -166,17 +167,26 @@ func (p *Parser) setAliasAndName(ent *ast.Entity) error {
 	}
 }
 
-func (p *Parser) parseEntityHeader(ent *ast.Entity) error {
-	// Unexpectedly, class and other entity definitions have very strict syntax:
-	// class <entity name> as <entity alias> <generics> <stereotype> <styles> <body>
-
-	if err := p.setAliasAndName(ent); err != nil {
-		return err
+// parseEntityHeader leaves the opening brace for parseEntity.
+func parseEntityHeader(l *stream.Line, separator string) (*ast.Entity, error) {
+	vis := mapTokenToVisibility(l.Peek().Type)
+	if vis != ast.VisibilityUnknown {
+		l.Emit()
+	}
+	kw := keyword.Classify(l.Emit().Literal)
+	// The existing grammar accepts a second "class" after any entity keyword.
+	if l.AssertKW(keyword.Class) {
+		l.Emit()
+	}
+	ent := &ast.Entity{Kind: mapKeywordToEntityKind(kw), Visibility: vis}
+	if err := setAliasAndName(l, separator, ent); err != nil {
+		return nil, err
 	}
 
-	if _, hasAlias := p.stream.TryConsumeKW(keyword.Alias); hasAlias {
-		if err := p.setAliasAndName(ent); err != nil {
-			return err
+	if l.AssertKW(keyword.Alias) {
+		l.Emit()
+		if err := setAliasAndName(l, separator, ent); err != nil {
+			return nil, err
 		}
 	}
 
@@ -186,28 +196,26 @@ func (p *Parser) parseEntityHeader(ent *ast.Entity) error {
 		ent.Alias = ast.Ident{}
 	}
 
-	if !p.stream.AssertTypeSeq(tokenizer.LANGLE, tokenizer.LANGLE) {
-		gen, _, err := p.tryReadGeneric()
-		if err != nil && !errors.Is(err, stream.ErrStartMarkerNotFound) {
-			return err
-		}
-		ent.Generic = gen
-	}
-
-	preTags, _, err := p.tryReadTags()
-	if err != nil {
-		return err
-	}
-
-	stereo, _, err := p.tryParseStereotype()
+	gen, err := tryReadGeneric(l)
 	if err != nil && !errors.Is(err, stream.ErrStartMarkerNotFound) {
-		return err
+		return nil, err
+	}
+	ent.Generic = gen
+
+	preTags, err := tryReadTags(l)
+	if err != nil {
+		return nil, err
+	}
+
+	stereo, err := tryParseStereotype(l)
+	if err != nil && !errors.Is(err, stream.ErrStartMarkerNotFound) {
+		return nil, err
 	}
 	ent.Stereotype = stereo
 
-	postTags, _, err := p.tryReadTags()
+	postTags, err := tryReadTags(l)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	if len(preTags) > 0 {
@@ -219,101 +227,100 @@ func (p *Parser) parseEntityHeader(ent *ast.Entity) error {
 		ent.Tags = postTags
 	}
 
-	if p.stream.AssertType(tokenizer.HASH) {
-		mark := p.mark(p.stream.PeekAt(0))
-		style, _, err := p.parseEntityStyle()
+	if l.AssertType(tokenizer.HASH) {
+		style, err := parseEntityStyle(l)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		style.Span = p.span(mark)
 		ent.Style = style
 	}
 
-	return nil
+	return ent, nil
 }
 
-func (p *Parser) parseEntity() (*ast.Entity, error) {
-	vis := mapTokenToVisibility(p.stream.PeekAt(0).Type)
-	if vis != ast.VisibilityUnknown {
-		p.stream.Emit()
-	}
-	ent := &ast.Entity{Kind: p.mapTokenToEntityKind(p.stream.Emit()), Visibility: vis}
-	if err := p.parseEntityHeader(ent); err != nil {
-		syncToLineOrBlockEnd(p.stream)
+func parseEntity(feed lineFeedWithTrivia, separator string, d dialect.Dialect, diagnostics *ast.DiagnosticList) (*ast.Entity, error) {
+	l := feed.EmitLine()
+	ent, err := parseEntityHeader(&l, separator)
+	if err != nil {
 		return nil, err
 	}
-	lbraceTok, ok := p.stream.TryConsumeType(tokenizer.LBRACE)
-	if !ok {
-		if err := consumeStatementEnd(p.stream); err != nil {
-			return nil, err
-		}
+
+	if l.AssertEnd() {
 		return ent, nil
 	}
 
-	ent.LBrace = lbraceTok.Span.Start
+	opener, ok := l.TryConsumeType(tokenizer.LBRACE)
+	if !ok {
+		span, _ := tokenizer.TokenSliceSpan(l.Tokens[l.Cursor:])
+		err = NewParserErrorAt(span, "unexpected trailing tokens")
+		return nil, err
+	}
+	ent.LBrace = opener.Span.Start
 
-	p.stream.EmitCommentToks()
-	ent.TrailingTrivia = p.dumpTrivia()
-	if !p.stream.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF, tokenizer.RBRACE) {
-		p.recordError(p.stream.PeekAt(0), ent, "entity members must start on a new line")
+	if closer, ok := l.TryConsumeType(tokenizer.RBRACE); ok {
+		if !l.AssertEnd() {
+			span, _ := tokenizer.TokenSliceSpan(l.Tokens[l.Cursor:])
+			return nil, NewParserErrorAt(span, "unexpected trailing tokens")
+		}
+		ent.RBrace = closer.Span.Start
+		return ent, nil
 	}
 
-	unclosedBlockErr := ast.NewUnclosedBlockError("class", "}")
+	if !l.AssertEnd() {
+		err = NewParserError(l.PeekAt(0), "entity members must start on a new line")
+		return nil, err
+	}
 
-	// We are inside a body
+	ent.TrailingTrivia = dumpTrivia(feed)
+
 	for {
-		p.skipBlankLines()
-
-		if p.stream.AssertType(tokenizer.EOF) || isEndMarker(p.stream) {
-			// place unclosed block diagnostic on the opener of the block
-			p.ast.RecordError(unclosedBlockErr, lbraceTok.Span, ent)
-			if first := firstTrailingBadMember(ent.Members); first != nil {
-				p.ast.RecordDiagnostic(&ast.Diagnostic{
+		nextMemberLine := feed.PeekLine()
+		if nextMemberLine.IsEOF() || isEndMarker(&nextMemberLine) {
+			diagnostics.RecordError(ast.NewUnclosedBlockError("class", "}"), opener.Span, ent)
+			if bad := firstTrailingBadMember(ent.Members); bad != nil {
+				diagnostics.RecordDiagnostic(&ast.Diagnostic{
 					Severity: ast.SeverityHint,
-					Span:     first.Span(),
+					Span:     bad.Span(),
 					Message:  "did you mean to close the block before this line?",
-					Node:     first,
+					Node:     bad,
 				})
 			}
-			break
-		} else if p.stream.AssertType(tokenizer.RBRACE) {
+			return ent, nil
+		} else if nextMemberLine.AssertType(tokenizer.RBRACE) {
 			break
 		}
 
-		leading := p.dumpTrivia()
-		l := p.stream.EmitLine()
-		span, _ := tokenizer.TokenSliceSpan(l.Tokens)
+		if nextMemberLine.AssertEnd() { // empty non-EOF line
+			feed.EmitLine()
+			continue
+		}
+
+		leading := dumpTrivia(feed)
+		memberLine := feed.EmitLine()
+
+		span, _ := tokenizer.TokenSliceSpan(memberLine.Tokens)
 		var member ast.Member
-		if sep := tryInterpretClassSeparator(l); sep != nil {
+		if sep := tryInterpretClassSeparator(memberLine); sep != nil {
 			member = sep
 		} else {
 			var err error
-			member, err = parseFieldOrMethod(&l, p.Dialect)
+			member, err = parseFieldOrMethod(&memberLine, d)
 			if err != nil {
 				bad := &ast.BadMember{}
-				bad.Diagnostic = p.ast.RecordError(err, span, bad)
+				bad.Diagnostic = diagnostics.RecordError(err, span, bad)
 				member = bad
 			}
 		}
-		member.SetMetadata(span, leading, p.dumpTrivia())
+
+		member.SetMetadata(span, leading, dumpTrivia(feed))
 		ent.Members = append(ent.Members, member)
-		// Recover at a misplaced closing brace already consumed by EmitLine.
-		if l.AssertType(tokenizer.RBRACE) {
-			ent.RBrace = l.Emit().Span.Start
-			if !l.AssertEnd() {
-				return nil, NewParserError(l.Peek(), "unexpected trailing tokens")
-			}
-			return ent, nil
-		}
 	}
 
-	rbraceTok, ok := p.stream.TryConsumeType(tokenizer.RBRACE)
-	if !ok {
-		return ent, nil
-	}
-	ent.RBrace = rbraceTok.Span.Start
-	if err := consumeStatementEnd(p.stream); err != nil {
-		return nil, err
+	l = feed.EmitLine()
+	ent.RBrace = l.Emit().Span.Start
+	if !l.AssertEnd() {
+		span, _ := tokenizer.TokenSliceSpan(l.Tokens[l.Cursor:])
+		return nil, NewParserErrorAt(span, "unexpected trailing tokens")
 	}
 
 	return ent, nil

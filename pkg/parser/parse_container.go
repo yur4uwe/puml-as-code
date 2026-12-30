@@ -11,13 +11,13 @@ import (
 	"yur4uwe/pac/pkg/tokenizer/keyword"
 )
 
-func (p *Parser) parseContainerStyle() (*ast.ContainerStyle, tokenizer.SourceSpan, error) {
+func (p *Parser) parseContainerStyle() (*ast.ContainerStyle, error) {
 	p.stream.Emit() // #
 	cntStyle := &ast.ContainerStyle{}
 
 	tokenAfterHash := p.stream.PeekAt(0)
 	if tokenAfterHash.Type != tokenizer.IDENTIFIER && tokenAfterHash.Type != tokenizer.NUMBER {
-		return cntStyle, tokenAfterHash.Span, fmt.Errorf("unexpected token in style declaration: %s(%s)", tokenAfterHash.Type, tokenAfterHash.Literal)
+		return nil, fmt.Errorf("unexpected token in style declaration: %s(%s)", tokenAfterHash.Type, tokenAfterHash.Literal)
 	}
 
 	// --- First item: may be a bare color (only valid here) ---
@@ -26,12 +26,12 @@ func (p *Parser) parseContainerStyle() (*ast.ContainerStyle, tokenizer.SourceSpa
 	default:
 		bg, err := parseColorExpr(p.stream)
 		if err != nil {
-			return cntStyle, p.stream.LastSemanticToken().Span, err
+			return nil, err
 		}
 		cntStyle.Background = bg
 
 		if _, ok := p.stream.TryConsumeType(tokenizer.SEMICOLON); !ok {
-			return cntStyle, tokenizer.SourceSpan{}, nil
+			return cntStyle, nil
 		}
 	}
 
@@ -39,7 +39,7 @@ func (p *Parser) parseContainerStyle() (*ast.ContainerStyle, tokenizer.SourceSpa
 	for {
 		tok, ok := p.stream.TryConsumeType(tokenizer.IDENTIFIER)
 		if !ok {
-			return cntStyle, tok.Span, fmt.Errorf("unexpected token describing container colorable target: %s(%s)", tok.Type, tok.Literal)
+			return nil, fmt.Errorf("unexpected token describing container colorable target: %s(%s)", tok.Type, tok.Literal)
 		}
 
 		targetKind := ""
@@ -52,12 +52,12 @@ func (p *Parser) parseContainerStyle() (*ast.ContainerStyle, tokenizer.SourceSpa
 
 			lineStyleTok, ok := p.stream.TryConsumeType(tokenizer.IDENTIFIER)
 			if !ok {
-				return cntStyle, lineStyleTok.Span, fmt.Errorf("unexpected token describing line style: %s(%s)", lineStyleTok.Type, lineStyleTok.Literal)
+				return nil, fmt.Errorf("unexpected token describing line style: %s(%s)", lineStyleTok.Type, lineStyleTok.Literal)
 			}
 
 			ls, err := ast.LineStyleString(lineStyleTok.Literal)
 			if err != nil {
-				return cntStyle, lineStyleTok.Span, err
+				return nil, err
 			}
 			cntStyle.LineStyle = ls
 
@@ -68,17 +68,16 @@ func (p *Parser) parseContainerStyle() (*ast.ContainerStyle, tokenizer.SourceSpa
 		case "back", "text":
 			targetKind = tok.Literal
 		default:
-			return cntStyle, tok.Span, fmt.Errorf("unexpected value for color target specifier: %s", tok.Literal)
+			return nil, fmt.Errorf("unexpected value for color target specifier: %s", tok.Literal)
 		}
 
 		if _, ok := p.stream.TryConsumeType(tokenizer.COLON); !ok {
-			peekTok := p.stream.PeekAt(0)
-			return cntStyle, peekTok.Span, errors.New("missing colon after specified color target")
+			return nil, errors.New("missing colon after specified color target")
 		}
 
 		expr, err := parseColorExpr(p.stream)
 		if err != nil {
-			return cntStyle, p.stream.LastSemanticToken().Span, err
+			return nil, err
 		}
 
 		switch targetKind {
@@ -95,7 +94,7 @@ func (p *Parser) parseContainerStyle() (*ast.ContainerStyle, tokenizer.SourceSpa
 		}
 	}
 
-	return cntStyle, tokenizer.SourceSpan{}, nil
+	return cntStyle, nil
 }
 
 func (p *Parser) parseContainer() (*ast.Container, error) {
@@ -113,7 +112,7 @@ func (p *Parser) parseContainer() (*ast.Container, error) {
 	// and Name is on the right of 'as' keyword
 
 	if containerClass != keyword.Together {
-		if err, _ := p.parseContainerHeader(container); err != nil {
+		if err := p.parseContainerHeader(container); err != nil {
 			syncToLineOrBlockEnd(p.stream)
 			return nil, err
 		}
@@ -155,17 +154,6 @@ func (p *Parser) parseContainer() (*ast.Container, error) {
 		}
 		stmt.SetMetadata(span, leading, p.dumpTrivia())
 		container.Statements = append(container.Statements, stmt)
-		// A detached statement may already have consumed the misplaced closer.
-		if last := p.stream.LastSemanticToken(); last.Type == tokenizer.RBRACE && !errors.Is(err, ast.ErrUnclosedBlock) {
-			if perr, ok := err.(ParserError); ok && perr.Span == p.stream.PeekAt(0).Span {
-				continue
-			}
-			inline, ok := stmt.(*ast.InlineMember)
-			if err != nil || (ok && inline.Member == nil) {
-				container.RBrace = last.Span.Start
-				return container, nil
-			}
-		}
 	}
 
 	if rbraceTok, ok := p.stream.TryConsumeType(tokenizer.RBRACE); ok {
@@ -178,29 +166,23 @@ func (p *Parser) parseContainer() (*ast.Container, error) {
 	return container, nil
 }
 
-func (p *Parser) parseContainerHeader(cntr *ast.Container) (error, tokenizer.SourceSpan) {
+func (p *Parser) parseContainerHeader(cntr *ast.Container) error {
 	var err error
-	var span tokenizer.SourceSpan
 	cntr.Alias, cntr.Identifier, err = p.parseContainerIdentAndAlias()
 	if err != nil {
-		if perr, ok := err.(parserError); ok {
-			span = perr.Tok.Span
-		}
-		return err, span
+		return err
 	}
-	var preTags []string
-	preTags, span, err = p.tryReadTags()
+	preTags, err := tryReadTags(p.stream)
 	if err != nil {
-		return err, span
+		return err
 	}
-	cntr.Stereotype, span, err = p.tryParseStereotype()
+	cntr.Stereotype, err = tryParseStereotype(p.stream)
 	if err != nil && !errors.Is(err, stream.ErrStartMarkerNotFound) {
-		return err, span
+		return err
 	}
-	var postTags []string
-	postTags, span, err = p.tryReadTags()
+	postTags, err := tryReadTags(p.stream)
 	if err != nil {
-		return err, span
+		return err
 	}
 	if len(preTags) > 0 {
 		if len(postTags) > 0 {
@@ -213,15 +195,15 @@ func (p *Parser) parseContainerHeader(cntr *ast.Container) (error, tokenizer.Sou
 
 	if p.stream.AssertType(tokenizer.HASH) {
 		mark := p.mark(p.stream.PeekAt(0))
-		style, errSpan, err := p.parseContainerStyle()
+		style, err := p.parseContainerStyle()
 		if err != nil {
-			return err, errSpan
+			return err
 		}
 		style.Span = p.span(mark)
 		cntr.Style = style
 	}
 
-	return nil, span
+	return nil
 }
 
 // parseContainerIdentAndAlias parses the container name and alias.
