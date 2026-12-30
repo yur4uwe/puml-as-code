@@ -40,24 +40,3 @@ func (p *Parser) syncToBlockStart() []tokenizer.Token {
 	}
 	return consumed
 }
-
-func (p *Parser) syncToNoteBody() []tokenizer.Token {
-	var consumed []tokenizer.Token
-	for !p.stream.AssertAnyType(
-		tokenizer.NEWLINE,
-		tokenizer.EOF,
-	) && !isEndMarker(p.stream) {
-		if p.stream.AssertType(tokenizer.COLON) && p.stream.PeekAt(1).Type != tokenizer.COLON {
-			break
-		}
-		consumed = append(consumed, p.stream.Emit())
-	}
-	return consumed
-}
-
-// Stream statements own recovery. Leave closing markers for the enclosing loop.
-func (p *Parser) syncOnError(err *error) {
-	if *err != nil {
-		syncToLineOrBlockEnd(p.stream)
-	}
-}

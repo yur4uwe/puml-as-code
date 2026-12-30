@@ -57,7 +57,7 @@ const (
 	//
 	NoteAlias
 
-	// NoteTargeted represents a note positioned relative to an entity (or previous statement).
+	// NoteRelative represents a note positioned relative to an entity (or previous statement).
 	//
 	// Syntax (single-line):
 	//   note <left|right|top|bottom> [of <target>] [#color] : <text>
@@ -69,7 +69,8 @@ const (
 	//
 	// Example:
 	//   note left of User : Authenticated via OAuth
-	NoteTargeted
+	//   note right : Note right of previous statement
+	NoteRelative
 
 	// NoteLink represents a note attached to the preceding or active relationship link.
 	//

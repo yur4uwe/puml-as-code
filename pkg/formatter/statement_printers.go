@@ -64,7 +64,7 @@ func printNoteHeader(s *formatterState, note *ast.Note, isBlock bool) {
 			s.buf.WriteString("\" ")
 		}
 		fmt.Fprintf(&s.buf, "as %s", note.Identifier.EntityName())
-	case ast.NoteTargeted:
+	case ast.NoteRelative:
 		s.buf.WriteString(note.Direction.String())
 		if note.Target != nil {
 			fmt.Fprintf(&s.buf, " of %s", s.targetFQN(*note.Target))

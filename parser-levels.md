@@ -56,7 +56,8 @@ Parse
     │       └── parseSkinparamTarget
     │           └── tryParseStereotype (see above)
     ├── parseLayoutStatement (LineFeed)
-    │   └── parseLayoutAlignmentToken
+    │   ├── parseLayoutAlignmentToken
+    │   └── parseTextBlockBody (LineFeed)
     ├── parseScale (Line)
     └── parseCommonKeyword
         ├── parseEntity (see above)
@@ -73,27 +74,19 @@ Parse
         │       ├── parseCommonPrefix (see above)
         │       ├── parseSkinparamRoot (see above)
         │       └── parseCommonKeyword (recursive)
-        └── parseNote
-            ├── parseInlineIdentNote
-            │   ├── parseQualifiedName (see above)
-            │   └── parseNoteStyle
-            │       └── parseColorExpr (see above)
-            ├── parseDirectedNote
-            │   ├── parseTargetRef (see above)
-            │   └── parseNoteStyle (see above)
-            ├── parseLinkNote
-            │   └── parseNoteStyle (see above)
-            ├── parseMultilineAliasNote
-            │   ├── parseQualifiedName (see above)
-            │   └── parseNoteStyle (see above)
-            └── parseNoteBody
+        └── parseNote (LineFeed)
+            ├── parseDirectedNote (*Line)
+            │   └── parseTargetRef (see above)
+            ├── parseQualifiedName (see above)
+            ├── parseColorExpr (see above)
+            └── parseTextBlockBody (see above)
 ```
 
 ## Statement boundaries
 
 - [EmitLine](pkg/stream/line.go) consumes the terminator. `Line.Span` and
   `Line.Raw` start at the first raw token and include the original line ending.
-  Leading whitespace is skipped. Layout bodies use a single source slice
+  Leading whitespace is skipped. Layout and note bodies use a single source slice
   between the opener and closer to preserve indentation. Use
   `tokenizer.TokenSliceSpan(l.Tokens)` for syntax metadata.
 - A whole-line procedure checks `AssertEnd()` or consumes the remaining text.

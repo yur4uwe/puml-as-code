@@ -277,7 +277,7 @@ func (p *Parser) parseCommonKeyword(kw keyword.KeywordKind) (ast.Statement, erro
 	case keyword.Package, keyword.Together, keyword.Folder, keyword.Frame, keyword.Rectangle, keyword.Cloud, keyword.Database, keyword.Namespace, keyword.Node:
 		return p.parseContainer()
 	case keyword.Note:
-		return p.parseNote()
+		return parseNote(p.stream, p.separator, &p.ast.Diagnostics)
 	case keyword.Circle, keyword.Diamond, keyword.Metaclass, keyword.Stereotype:
 		tok := p.stream.Emit()
 		syncToLineOrBlockEnd(p.stream)

@@ -242,24 +242,31 @@ func parseLayoutStatement(feed LineFeed) (*ast.TextBlock, error) {
 		return block, nil
 	}
 
+	body, err := parseTextBlockBody(feed, kwTok, l.Span.End.Offset)
+	if err != nil {
+		return nil, err
+	}
+	block.Text = body
+	return block, nil
+}
+
+func parseTextBlockBody(feed LineFeed, kwTok tokenizer.Token, start uint) (string, error) {
 	closer := "end " + kwTok.Literal
-	start := l.Span.End.Offset
 	end := start
 	for {
 		line := feed.PeekLine()
 		if line.IsEOF() {
-			return nil, WrapParserError(kwTok, ast.NewUnclosedBlockError(kwTok.Literal, closer))
+			return "", WrapParserError(kwTok, ast.NewUnclosedBlockError(kwTok.Literal, closer))
 		}
 		if len(line.Tokens) == 2 && isEndMarker(&line) {
 			marker := "@" + line.Tokens[1].Literal
 			err := ast.NewUnclosedBlockError(kwTok.Literal, closer)
-			return nil, NewParserErrorf(kwTok, "%w before %s; a standalone %s ends the diagram", err, marker, marker)
+			return "", NewParserErrorf(kwTok, "%w before %s; a standalone %s ends the diagram", err, marker, marker)
 		}
 		feed.EmitLine()
 		if tokenizer.MatchTokenLine(line.Tokens, closer) {
 			body := feed.SliceInput(start, end)
-			block.Text = strings.TrimSuffix(strings.TrimSuffix(body, "\n"), "\r")
-			return block, nil
+			return strings.TrimSuffix(strings.TrimSuffix(body, "\n"), "\r"), nil
 		}
 		end = line.Span.End.Offset
 	}
