@@ -7,9 +7,7 @@ import (
 )
 
 func parseSkinparamRoot(feed lineFeedWithTrivia, diagnostics *ast.DiagnosticList) (ast.Statement, error) {
-	l := feed.EmitLine()
-	keyword := l.Emit().Literal
-	return parseSkinparamStatement(&l, keyword, feed, diagnostics)
+	return parseSkinparamStatement(feed, diagnostics, true)
 }
 
 func parseSkinparamTarget(l *stream.Line) (ast.Ident, *ast.Stereotype, error) {
@@ -49,28 +47,18 @@ func parseSkinparamTarget(l *stream.Line) (ast.Ident, *ast.Stereotype, error) {
 	return ast.IdentFromTokens(tokens...), stereo, nil
 }
 
-// Settings and include paths may end in a semicolon, but cannot share a line.
-func trimSkinparamTerminator(l *stream.Line) error {
-	for i := l.Cursor; i < len(l.Tokens); i++ {
-		switch l.Tokens[i].Type {
-		case tokenizer.SEMICOLON:
-			if i+1 < len(l.Tokens) {
-				return NewParserError(l.Tokens[i+1], "unexpected trailing tokens")
-			}
-			l.Tokens = l.Tokens[:i]
-		case tokenizer.RBRACE:
-			return NewParserError(l.Tokens[i], "closing brace must start a new line")
-		}
+func parseSkinparamStatement(feed lineFeedWithTrivia, diagnostics *ast.DiagnosticList, isRoot bool) (ast.Statement, error) {
+	l := feed.EmitLine()
+	var keyword string
+	if isRoot {
+		keyword = l.Emit().Literal
 	}
-	return nil
-}
 
-func parseSkinparamStatement(l *stream.Line, keyword string, feed lineFeedWithTrivia, diagnostics *ast.DiagnosticList) (ast.Statement, error) {
 	if keyword == "" && l.AssertType(tokenizer.EXCLAMATION) {
 		if l.Tokens[len(l.Tokens)-1].Type == tokenizer.SEMICOLON {
 			l.Tokens = l.Tokens[:len(l.Tokens)-1]
 		}
-		return parseDirective(l)
+		return parseDirective(&l)
 	}
 
 	var name ast.Ident
@@ -78,7 +66,7 @@ func parseSkinparamStatement(l *stream.Line, keyword string, feed lineFeedWithTr
 	// Only the root keyword can introduce an anonymous block.
 	if keyword == "" || !l.AssertType(tokenizer.LBRACE) {
 		var err error
-		name, stereo, err = parseSkinparamTarget(l)
+		name, stereo, err = parseSkinparamTarget(&l)
 		if err != nil {
 			return nil, err
 		}
@@ -141,9 +129,8 @@ func parseSkinparamStatement(l *stream.Line, keyword string, feed lineFeedWithTr
 		}
 
 		leading := dumpTrivia(feed)
-		l := feed.EmitLine()
-		member, err := parseSkinparamStatement(&l, "", feed, diagnostics)
-		span := tokenizer.SpanEnclosing(l.Tokens[0], feed.LastSemanticToken())
+		member, err := parseSkinparamStatement(feed, diagnostics, false)
+		span := tokenizer.SpanEnclosing(next.Peek(), feed.LastSemanticToken())
 		trailing := dumpTrivia(feed)
 		if err != nil {
 			member = &ast.BadStatement{
@@ -154,40 +141,4 @@ func parseSkinparamStatement(l *stream.Line, keyword string, feed lineFeedWithTr
 		block.Statements = append(block.Statements, member)
 	}
 	return block, nil
-}
-
-func parseSkinparamBlockMembers(feed lineFeedWithTrivia, diagnostics *ast.DiagnosticList, block *ast.SkinparamBlock, opener tokenizer.SourceSpan) error {
-	for {
-		next := feed.PeekLine()
-		if next.IsEOF() || isEndMarker(&next) {
-			diagnostics.RecordError(ast.NewUnclosedBlockError("skinparam", "}"), opener, block)
-			return nil
-		}
-		if next.AssertEnd() {
-			feed.EmitLine()
-			continue
-		}
-		if next.AssertType(tokenizer.RBRACE) {
-			l := feed.EmitLine()
-			block.RBrace = l.Emit().Span.Start
-			if !l.AssertEnd() {
-				return NewParserError(l.Peek(), "unexpected trailing tokens")
-			}
-			return nil
-		}
-
-		leading := dumpTrivia(feed)
-		l := feed.EmitLine()
-		member, err := parseSkinparamStatement(&l, "", feed, diagnostics)
-		span := tokenizer.SpanEnclosing(l.Tokens[0], feed.LastSemanticToken())
-		trailing := dumpTrivia(feed)
-		if err != nil {
-			bad := &ast.BadStatement{}
-			bad.SetMetadata(span, leading, trailing)
-			bad.Diagnostic = diagnostics.RecordError(err, span, bad)
-			continue
-		}
-		member.SetMetadata(span, leading, trailing)
-		block.Statements = append(block.Statements, member)
-	}
 }

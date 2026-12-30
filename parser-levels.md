@@ -49,11 +49,10 @@ Parse
     │   ├── parseSVG (Stream)
     │   ├── parseRasterBytes (Stream)
     │   └── parseEncoded (Stream)
-    ├── parseSkinparamRoot
-    │   └── parseSkinparamStatement
-    │       ├── parseSkinparamBlockMembers
-    │       │   ├── parseDirective (see above)
-    │       │   └── parseSkinparamStatement (recursive)
+    ├── parseSkinparamRoot (LineFeed)
+    │   └── parseSkinparamStatement (LineFeed)
+    │       ├── parseDirective (see above)
+    │       ├── parseSkinparamStatement (recursive)
     │       └── parseSkinparamTarget
     │           └── tryParseStereotype (see above)
     ├── parseLayoutStatement (LineFeed)
