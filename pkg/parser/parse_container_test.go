@@ -322,12 +322,11 @@ func TestParseContainer(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := NewParser(dialect.NewGoDialect())
-			p.stream = stream.NewTokenStream(tc.input)
-			tok := p.stream.PeekAt(0)
+			ts := stream.NewTokenStream(tc.input)
+			tok := ts.PeekAt(0)
 			require.Equal(t, tc.kwType, keyword.Classify(tok.Literal))
 
-			got, err := p.parseContainer()
+			got, err := parseContainer(ts, parsingContext{separator: ".", dialect: dialect.NewGoDialect()})
 			require.NoError(t, err)
 			require.NotNil(t, got)
 			testutil.SemanticEqual(t, tc.want, got)
@@ -381,15 +380,13 @@ func TestParseContainer_Errors(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{
-				stream:  stream.NewTokenStream(tc.input),
-				Dialect: dialect.NewGoDialect(),
-				ast:     &ast.Diagram{},
-			}
-			tok := p.stream.PeekAt(0)
+			ts := stream.NewTokenStream(tc.input)
+			var diagnostics ast.DiagnosticList
+			ctx := parsingContext{dialect: dialect.NewGoDialect(), diagnostics: &diagnostics}
+			tok := ts.PeekAt(0)
 			require.Equal(t, tc.kwType, keyword.Classify(tok.Literal))
 
-			got, err := p.parseContainer()
+			got, err := parseContainer(ts, ctx)
 			if tc.want == nil {
 				require.Error(t, err)
 				require.Nil(t, got)
@@ -408,9 +405,8 @@ func TestParseContainer_Errors(t *testing.T) {
 				assertBlockUnclosed(t, got)
 			}
 
-			require.True(t, p.ast.HasErrors(), "expected parser to record diagnostics on bad syntax")
-			require.NotEmpty(t, p.ast.Diagnostics)
-			require.Contains(t, p.ast.Diagnostics[0].Message, tc.errContains)
+			require.NotEmpty(t, diagnostics)
+			require.Contains(t, diagnostics[0].Message, tc.errContains)
 			testutil.SemanticEqual(t, tc.want, got)
 		})
 	}
@@ -744,24 +740,22 @@ func TestParseContainer_Recovery(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{
-				stream:  stream.NewTokenStream(tc.input),
-				Dialect: dialect.NewGoDialect(),
-				ast:     &ast.Diagram{},
-			}
+			ts := stream.NewTokenStream(tc.input)
+			var diagnostics ast.DiagnosticList
+			ctx := parsingContext{dialect: dialect.NewGoDialect(), diagnostics: &diagnostics}
 
 			// 1. Validate keyword
-			tok := p.stream.PeekAt(0)
+			tok := ts.PeekAt(0)
 			require.Equal(t, tc.kwType, keyword.Classify(tok.Literal))
 
 			// 2. Parse unit under test
-			got, err := p.parseContainer()
+			got, err := parseContainer(ts, ctx)
 			if err != nil {
 				require.Nil(t, got)
 				return
 			}
 			require.NotNil(t, got)
-			require.True(t, p.ast.HasErrors(), "expected parser to record diagnostics on bad syntax")
+			require.NotEmpty(t, diagnostics, "expected parser to record diagnostics on bad syntax")
 
 			// 3. Verify node body state via AST helper assertions
 			switch tc.bs {
@@ -782,11 +776,11 @@ func TestParseContainer_Recovery(t *testing.T) {
 
 			// 4. Verify stream position after recovery
 			if tc.bs == expectBlockUnclosed {
-				require.True(t, p.stream.AssertType(tokenizer.EOF), "expected stream to reach EOF on unclosed block")
+				require.True(t, ts.AssertType(tokenizer.EOF), "expected stream to reach EOF on unclosed block")
 			} else {
-				nextTok := p.stream.PeekAt(0)
+				nextTok := ts.PeekAt(0)
 				require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
-				nextEnt, err := parseEntity(p.stream, p.separator, p.Dialect, &p.ast.Diagnostics)
+				nextEnt, err := parseEntity(ts, ctx.separator, ctx.dialect, ctx.diagnostics)
 				require.NoError(t, err)
 				require.NotNil(t, nextEnt)
 				require.Equal(t, "NextClass", nextEnt.Identifier.EntityName())
@@ -825,12 +819,7 @@ func TestContainerStyle_Span(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{
-				stream:  stream.NewTokenStream(tc.input),
-				Dialect: dialect.NewGoDialect(),
-				ast:     &ast.Diagram{},
-			}
-			got, err := p.parseContainer()
+			got, err := parseContainer(stream.NewTokenStream(tc.input), parsingContext{})
 			require.NoError(t, err)
 			require.NotNil(t, got)
 			require.NotNil(t, got.Style)

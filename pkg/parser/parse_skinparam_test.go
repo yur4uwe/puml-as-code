@@ -249,6 +249,7 @@ func TestParseSkinparam_Errors(t *testing.T) {
 				assertBlockUnclosed(t, block)
 			}
 
+			diagnostics[0].Node = nil // Break the diagnostic back-reference before comparing.
 			testutil.SemanticEqual(t, tc.want, stmt)
 		})
 	}
@@ -270,6 +271,8 @@ func TestSkinparamMemberBoundaries(t *testing.T) {
 	assertBlockClosed(t, block)
 	require.Len(t, block.Statements, 3)
 	bad1 := block.Statements[0].(*ast.BadStatement)
+	require.Same(t, bad1, diagnostics[0].Node)
+	require.Equal(t, "FontSize", input[diagnostics[0].Span.Start.Offset:diagnostics[0].Span.End.Offset])
 	require.Equal(t, "Color red; FontSize 12", input[bad1.Span().Start.Offset:bad1.Span().End.Offset])
 	require.Len(t, bad1.LeadingTrivia, 1)
 	require.Equal(t, "' before", bad1.LeadingTrivia[0].Text)
@@ -338,6 +341,7 @@ func TestParseSkinparam_Recovery(t *testing.T) {
 			block, ok := stmt.(*ast.SkinparamBlock)
 			require.True(t, ok)
 
+			diagnostics[0].Node = nil // Break the diagnostic back-reference before comparing.
 			testutil.SemanticEqual(t, tc.want, stmt)
 
 			if tc.bs == expectBlockUnclosed {

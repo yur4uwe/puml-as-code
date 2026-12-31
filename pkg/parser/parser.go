@@ -30,6 +30,20 @@ type Parser struct {
 	IsBoundless bool
 }
 
+type parsingContext struct {
+	separator   string
+	dialect     dialect.Dialect
+	diagnostics *ast.DiagnosticList
+}
+
+func (p *Parser) context() parsingContext {
+	return parsingContext{
+		separator:   p.separator,
+		dialect:     p.Dialect,
+		diagnostics: &p.ast.Diagnostics,
+	}
+}
+
 func NewParser(d dialect.Dialect) *Parser {
 	return &Parser{
 		Dialect:   d,
@@ -131,7 +145,7 @@ func (p *Parser) Parse(input string) (*ast.Diagram, error) {
 		}
 		span := p.span(mark)
 		if err != nil {
-			stmt = p.badStatement(err, span)
+			stmt = badStatement(err, span, &p.ast.Diagnostics)
 		}
 		stmt.SetMetadata(span, leading, p.dumpTrivia())
 		p.ast.Statements = append(p.ast.Statements, stmt)
@@ -174,20 +188,21 @@ func isEntityKeyword(kw keyword.KeywordKind) bool {
 	}
 }
 
-func (p *Parser) parseCommonPrefix() (ast.Statement, error) {
-	tok := p.stream.PeekAt(0)
+func parseCommonPrefix(feed lineFeedWithTrivia, ctx parsingContext) (ast.Statement, error) {
+	l := feed.PeekLine()
+	tok := l.Peek()
 	if tok.Type == tokenizer.EXCLAMATION {
-		l := p.stream.EmitLine()
+		l := feed.EmitLine()
 		return parseDirective(&l)
 	}
 	if mapTokenToVisibility(tok.Type) != ast.VisibilityUnknown {
-		next := p.stream.PeekAt(1)
+		next := l.PeekAt(1)
 		if next.Type == tokenizer.IDENTIFIER && isEntityKeyword(keyword.Classify(next.Literal)) {
-			return parseEntity(p.stream, p.separator, p.Dialect, &p.ast.Diagnostics)
+			return parseEntity(feed, ctx.separator, ctx.dialect, ctx.diagnostics)
 		}
 	}
 	if tok.Type == tokenizer.IDENTIFIER || tok.Type == tokenizer.STRING {
-		return p.disambiguateIdent()
+		return disambiguateIdent(feed, ctx)
 	}
 	return nil, nil
 }
@@ -200,7 +215,8 @@ func (p *Parser) parseDiagramStatement() (ast.Statement, error) {
 		}
 		return block, nil
 	}
-	if stmt, err := p.parseCommonPrefix(); err != nil || stmt != nil {
+	ctx := p.context()
+	if stmt, err := parseCommonPrefix(p.stream, ctx); err != nil || stmt != nil {
 		return stmt, err
 	}
 	kw := keyword.Classify(p.stream.PeekAt(0).Literal)
@@ -249,41 +265,40 @@ func (p *Parser) parseDiagramStatement() (ast.Statement, error) {
 		}
 		return cmd, nil
 	}
-	return p.parseCommonKeyword(kw)
+	return parseCommonKeyword(p.stream, ctx, kw)
 }
 
-func (p *Parser) parseContainerStatement() (ast.Statement, error) {
-	if stmt, err := p.parseCommonPrefix(); err != nil || stmt != nil {
+func parseContainerStatement(feed lineFeedWithTrivia, ctx parsingContext) (ast.Statement, error) {
+	if stmt, err := parseCommonPrefix(feed, ctx); err != nil || stmt != nil {
 		return stmt, err
 	}
-	kw := keyword.Classify(p.stream.PeekAt(0).Literal)
-	if kw == keyword.Skinparam && p.stream.PeekAt(1).Type == tokenizer.LBRACE {
-		return parseSkinparamRoot(p.stream, &p.ast.Diagnostics)
+	l := feed.PeekLine()
+	kw := keyword.Classify(l.Peek().Literal)
+	if kw == keyword.Skinparam && l.PeekAt(1).Type == tokenizer.LBRACE {
+		return parseSkinparamRoot(feed, ctx.diagnostics)
 	}
-	return p.parseCommonKeyword(kw)
+	return parseCommonKeyword(feed, ctx, kw)
 }
 
-func (p *Parser) parseCommonKeyword(kw keyword.KeywordKind) (ast.Statement, error) {
+func parseCommonKeyword(feed lineFeedWithTrivia, ctx parsingContext, kw keyword.KeywordKind) (ast.Statement, error) {
 	if isEntityKeyword(kw) {
-		return parseEntity(p.stream, p.separator, p.Dialect, &p.ast.Diagnostics)
+		return parseEntity(feed, ctx.separator, ctx.dialect, ctx.diagnostics)
 	}
 	switch kw {
 	case keyword.Header, keyword.Footer, keyword.Legend, keyword.Caption, keyword.Direction:
-		block, err := parseLayoutStatement(p.stream)
+		block, err := parseLayoutStatement(feed)
 		if err != nil {
 			return nil, err
 		}
 		return block, nil
 	case keyword.Package, keyword.Together, keyword.Folder, keyword.Frame, keyword.Rectangle, keyword.Cloud, keyword.Database, keyword.Namespace, keyword.Node:
-		return p.parseContainer()
+		return parseContainer(feed, ctx)
 	case keyword.Note:
-		return parseNote(p.stream, p.separator, &p.ast.Diagnostics)
+		return parseNote(feed, ctx.separator, ctx.diagnostics)
 	case keyword.Circle, keyword.Diamond, keyword.Metaclass, keyword.Stereotype:
-		tok := p.stream.Emit()
-		syncToLineOrBlockEnd(p.stream)
-		return nil, NewParserError(tok, "unimplemented entity keyword handling")
+		l := feed.EmitLine()
+		return nil, NewParserError(l.Peek(), "unimplemented entity keyword handling")
 	}
-	tok := p.stream.Emit()
-	syncToLineOrBlockEnd(p.stream)
-	return nil, NewParserError(tok, "Unexpected token")
+	l := feed.EmitLine()
+	return nil, NewParserError(l.Peek(), "Unexpected token")
 }

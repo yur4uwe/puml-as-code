@@ -98,9 +98,7 @@ func parseStyleStatement(ts *stream.TokenStream, diagnostics *ast.DiagnosticList
 	}
 	span := tokenizer.SpanEnclosing(start, ts.LastSemanticToken())
 	if err != nil {
-		bad := &ast.BadStatement{}
-		bad.Diagnostic = diagnostics.RecordError(err, span, bad)
-		stmt = bad
+		stmt = badStatement(err, span, diagnostics)
 	}
 	ts.EmitCommentToks()
 	stmt.SetMetadata(span, leading, dumpTrivia(ts))

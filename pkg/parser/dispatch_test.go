@@ -86,11 +86,14 @@ func TestQualifiedNameCursors(t *testing.T) {
 func TestInlineMemberSeparatorScope(t *testing.T) {
 	p := NewParser(dialect.NewGoDialect())
 	p.IsBoundless = true
-	diagram, err := p.Parse("set separator ::\npkg::left::User : +id int\nset separator none\npkg.User : +id int")
+	diagram, err := p.Parse("set separator ::\npackage outer::inner {\npkg::left::User : +id int\n}\nset separator none\npkg.User : +id int")
 	require.NoError(t, err)
 	require.Len(t, diagram.Statements, 4)
 	require.Empty(t, diagram.Diagnostics)
-	im := diagram.Statements[1].(*ast.InlineMember)
+	container := diagram.Statements[1].(*ast.Container)
+	require.Len(t, container.Identifier.PackagePath, 1)
+	require.Len(t, container.Statements, 1)
+	im := container.Statements[0].(*ast.InlineMember)
 	require.Equal(t, "User", im.Target.EntityName())
 	require.Len(t, im.Target.PackagePath, 2)
 	require.NotNil(t, im.Member)
@@ -105,7 +108,7 @@ func TestRejectedPrefixLeavesKeywordPending(t *testing.T) {
 	for _, input := range []string{"hide <<Service>>", "scale .5", "class Foo", "left to right direction"} {
 		p := newDirectParser("/'before'/ " + input)
 		first := p.stream.PeekRawTokenAt(0)
-		stmt, err := p.parseCommonPrefix()
+		stmt, err := parseCommonPrefix(p.stream, p.context())
 		require.NoError(t, err)
 		require.Nil(t, stmt)
 		require.Equal(t, first, p.stream.PeekRawTokenAt(0))
@@ -117,7 +120,7 @@ func TestRejectedPrefixLeavesKeywordPending(t *testing.T) {
 }
 
 func TestRecoveryLeavesEnclosingMarker(t *testing.T) {
-	for _, input := range []string{"package P {\nclass }\n}", "package P {\nclass A {} }\n}", "sprite $foo {\nAB", "sprite $foo <svg>", "title"} {
+	for _, input := range []string{"package P {\nclass A", "package P {\nclass }\n}", "package P {\nclass A {} }\n}", "sprite $foo {\nAB", "sprite $foo <svg>", "title"} {
 		p := NewParser(dialect.NewGoDialect())
 		diag, err := p.Parse("@startuml\n" + input + "\n@enduml")
 		require.Error(t, err)

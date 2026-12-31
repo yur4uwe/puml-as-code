@@ -133,9 +133,7 @@ func TestDisambiguateIdent_Relationships(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := NewParser(dialect.NewGoDialect())
-			p.stream = stream.NewTokenStream(tc.input)
-			stmt, err := p.disambiguateIdent()
+			stmt, err := disambiguateIdent(stream.NewTokenStream(tc.input), parsingContext{separator: ".", dialect: dialect.NewGoDialect()})
 			require.NoError(t, err)
 			testutil.SemanticEqual(t, tc.want, stmt)
 		})
@@ -209,9 +207,7 @@ func TestDisambiguateIdent_InlineMembers(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := NewParser(dialect.NewGoDialect())
-			p.stream = stream.NewTokenStream(tc.input)
-			stmt, err := p.disambiguateIdent()
+			stmt, err := disambiguateIdent(stream.NewTokenStream(tc.input), parsingContext{separator: ".", dialect: dialect.NewGoDialect()})
 			require.NoError(t, err)
 			testutil.SemanticEqual(t, tc.want, stmt)
 		})
@@ -240,16 +236,12 @@ func TestDisambiguateIdent_Delegation(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := &Parser{
-				Dialect: dialect.NewGoDialect(),
-				stream:  stream.NewTokenStream(tc.input),
-				ast:     &ast.Diagram{},
-			}
-			firstTok := p.stream.PeekAt(0)
-			stmt, err := p.disambiguateIdent()
+			ts := stream.NewTokenStream(tc.input)
+			firstTok := ts.PeekAt(0)
+			stmt, err := disambiguateIdent(ts, parsingContext{separator: "."})
 			require.NoError(t, err)
 			require.Nil(t, stmt)
-			require.Equal(t, firstTok, p.stream.PeekAt(0))
+			require.Equal(t, firstTok, ts.PeekAt(0))
 		})
 	}
 }
@@ -270,36 +262,34 @@ func TestDisambiguateIdent_Skinparam(t *testing.T) {
 
 func TestDisambiguateIdent_QualifiedTargetError(t *testing.T) {
 	input := "com.example.User"
-	p := NewParser(dialect.NewGoDialect())
-	p.stream = stream.NewTokenStream(input)
-	_, err := p.disambiguateIdent()
+	ts := stream.NewTokenStream(input)
+	_, err := disambiguateIdent(ts, parsingContext{separator: "."})
 	require.Error(t, err)
-	require.True(t, p.stream.AssertType(tokenizer.EOF))
+	require.True(t, ts.AssertType(tokenizer.EOF))
 	require.Contains(t, err.Error(), "expected relationship arrow or ':' after qualified target")
 }
 
 func TestDisambiguateIdent_CommentsAndWarnings(t *testing.T) {
-	p := NewParser(dialect.NewGoDialect())
-	p.stream = stream.NewTokenStream("/' leading '/ pkg::left::right /' link '/ --> Other")
-	p.separator = "::"
-	stmt, err := p.disambiguateIdent()
+	ts := stream.NewTokenStream("/' leading '/ pkg::left::right /' link '/ --> Other")
+	var diagnostics ast.DiagnosticList
+	stmt, err := disambiguateIdent(ts, parsingContext{separator: "::", diagnostics: &diagnostics})
 	require.NoError(t, err)
 	require.IsType(t, &ast.Relationship{}, stmt)
-	require.Len(t, p.ast.Diagnostics, 2)
-	require.Contains(t, p.ast.Diagnostics[0].Message, `"left" has no effect`)
-	require.Contains(t, p.ast.Diagnostics[1].Message, `"right" has no effect`)
-	require.Len(t, p.stream.DumpCollectedTrivia(), 2)
+	require.Len(t, diagnostics, 2)
+	require.Contains(t, diagnostics[0].Message, `"left" has no effect`)
+	require.Contains(t, diagnostics[1].Message, `"right" has no effect`)
+	require.Len(t, ts.DumpCollectedTrivia(), 2)
 }
 
 func TestDisambiguateIdent_LineBoundary(t *testing.T) {
-	p := NewParser(dialect.NewGoDialect())
-	p.stream = stream.NewTokenStream("pkg.User  ' trailing\n--> Other")
-	end := p.stream.PeekAt(2).Span.End
-	_, err := p.disambiguateIdent()
+	ts := stream.NewTokenStream("pkg.User  ' trailing\n--> Other")
+	end := ts.PeekAt(2).Span.End
+	var diagnostics ast.DiagnosticList
+	_, err := disambiguateIdent(ts, parsingContext{separator: ".", diagnostics: &diagnostics})
 	require.ErrorContains(t, err, "expected relationship arrow or ':'")
 	require.Equal(t, end, err.(ParserError).Span.Start)
-	require.True(t, p.stream.AssertType(tokenizer.DASH))
-	require.Empty(t, p.ast.Diagnostics)
+	require.True(t, ts.AssertType(tokenizer.DASH))
+	require.Empty(t, diagnostics)
 }
 
 func TestIdentifierDispatchRecovery(t *testing.T) {
@@ -337,13 +327,7 @@ package P {
 func TestDisambiguateIdent_CustomPackageSeparatorDash(t *testing.T) {
 	t.Run("kebab target with arrow", func(t *testing.T) {
 		input := "note-left->text"
-		p := &Parser{
-			Dialect: dialect.NewGoDialect(),
-			stream:  stream.NewTokenStream(input),
-			ast:     &ast.Diagram{},
-		}
-		p.separator = "-"
-		stmt, err := p.disambiguateIdent()
+		stmt, err := disambiguateIdent(stream.NewTokenStream(input), parsingContext{separator: "-"})
 		require.NoError(t, err)
 
 		want := &ast.Relationship{
@@ -360,13 +344,7 @@ func TestDisambiguateIdent_CustomPackageSeparatorDash(t *testing.T) {
 
 	t.Run("target with styled arrow", func(t *testing.T) {
 		input := "note-[bold]->text"
-		p := &Parser{
-			Dialect: dialect.NewGoDialect(),
-			stream:  stream.NewTokenStream(input),
-			ast:     &ast.Diagram{},
-		}
-		p.separator = "-"
-		stmt, err := p.disambiguateIdent()
+		stmt, err := disambiguateIdent(stream.NewTokenStream(input), parsingContext{separator: "-"})
 		require.NoError(t, err)
 
 		want := &ast.Relationship{

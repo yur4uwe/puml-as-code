@@ -306,9 +306,7 @@ func parseEntity(feed lineFeedWithTrivia, separator string, d dialect.Dialect, d
 			var err error
 			member, err = parseFieldOrMethod(&memberLine, d)
 			if err != nil {
-				bad := &ast.BadMember{}
-				bad.Diagnostic = diagnostics.RecordError(err, span, bad)
-				member = bad
+				member = badMember(err, span, diagnostics)
 			}
 		}
 

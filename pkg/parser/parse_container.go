@@ -3,7 +3,6 @@ package parser
 import (
 	"errors"
 	"fmt"
-	"log"
 
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/stream"
@@ -11,11 +10,11 @@ import (
 	"yur4uwe/pac/pkg/tokenizer/keyword"
 )
 
-func (p *Parser) parseContainerStyle() (*ast.ContainerStyle, error) {
-	p.stream.Emit() // #
+func parseContainerStyle(l *stream.Line) (*ast.ContainerStyle, error) {
+	l.Emit() // #
 	cntStyle := &ast.ContainerStyle{}
 
-	tokenAfterHash := p.stream.PeekAt(0)
+	tokenAfterHash := l.Peek()
 	if tokenAfterHash.Type != tokenizer.IDENTIFIER && tokenAfterHash.Type != tokenizer.NUMBER {
 		return nil, fmt.Errorf("unexpected token in style declaration: %s(%s)", tokenAfterHash.Type, tokenAfterHash.Literal)
 	}
@@ -24,20 +23,20 @@ func (p *Parser) parseContainerStyle() (*ast.ContainerStyle, error) {
 	switch tokenAfterHash.Literal {
 	case "back", "line", "text":
 	default:
-		bg, err := parseColorExpr(p.stream)
+		bg, err := parseColorExpr(l)
 		if err != nil {
 			return nil, err
 		}
 		cntStyle.Background = bg
 
-		if _, ok := p.stream.TryConsumeType(tokenizer.SEMICOLON); !ok {
+		if _, ok := l.TryConsumeType(tokenizer.SEMICOLON); !ok {
 			return cntStyle, nil
 		}
 	}
 
 	// --- Remaining items: strictly target:color pairs ---
 	for {
-		tok, ok := p.stream.TryConsumeType(tokenizer.IDENTIFIER)
+		tok, ok := l.TryConsumeType(tokenizer.IDENTIFIER)
 		if !ok {
 			return nil, fmt.Errorf("unexpected token describing container colorable target: %s(%s)", tok.Type, tok.Literal)
 		}
@@ -46,11 +45,11 @@ func (p *Parser) parseContainerStyle() (*ast.ContainerStyle, error) {
 		switch tok.Literal {
 		case "line":
 			targetKind = tok.Literal
-			if _, ok = p.stream.TryConsumeType(tokenizer.DOT); !ok {
+			if _, ok = l.TryConsumeType(tokenizer.DOT); !ok {
 				break // no dot — fall through to colon:color
 			}
 
-			lineStyleTok, ok := p.stream.TryConsumeType(tokenizer.IDENTIFIER)
+			lineStyleTok, ok := l.TryConsumeType(tokenizer.IDENTIFIER)
 			if !ok {
 				return nil, fmt.Errorf("unexpected token describing line style: %s(%s)", lineStyleTok.Type, lineStyleTok.Literal)
 			}
@@ -61,7 +60,7 @@ func (p *Parser) parseContainerStyle() (*ast.ContainerStyle, error) {
 			}
 			cntStyle.LineStyle = ls
 
-			if _, ok := p.stream.TryConsumeType(tokenizer.SEMICOLON); ok {
+			if _, ok := l.TryConsumeType(tokenizer.SEMICOLON); ok {
 				continue
 			}
 			// no semicolon — fall through to parse optional :color
@@ -71,11 +70,11 @@ func (p *Parser) parseContainerStyle() (*ast.ContainerStyle, error) {
 			return nil, fmt.Errorf("unexpected value for color target specifier: %s", tok.Literal)
 		}
 
-		if _, ok := p.stream.TryConsumeType(tokenizer.COLON); !ok {
+		if _, ok := l.TryConsumeType(tokenizer.COLON); !ok {
 			return nil, errors.New("missing colon after specified color target")
 		}
 
-		expr, err := parseColorExpr(p.stream)
+		expr, err := parseColorExpr(l)
 		if err != nil {
 			return nil, err
 		}
@@ -89,7 +88,7 @@ func (p *Parser) parseContainerStyle() (*ast.ContainerStyle, error) {
 			cntStyle.Background = expr
 		}
 
-		if _, ok := p.stream.TryConsumeType(tokenizer.SEMICOLON); !ok {
+		if _, ok := l.TryConsumeType(tokenizer.SEMICOLON); !ok {
 			break
 		}
 	}
@@ -97,113 +96,111 @@ func (p *Parser) parseContainerStyle() (*ast.ContainerStyle, error) {
 	return cntStyle, nil
 }
 
-func (p *Parser) parseContainer() (*ast.Container, error) {
-	tok := p.stream.Emit()
-	containerClass := keyword.Classify(tok.Literal)
-	container := &ast.Container{
-		Kind: mapKeywordToContainerKind(containerClass),
+func parseContainer(feed lineFeedWithTrivia, ctx parsingContext) (*ast.Container, error) {
+	l := feed.EmitLine()
+	keywordToken := l.Peek()
+	container, err := parseContainerHeader(&l, ctx.separator, ctx.diagnostics)
+	if err != nil {
+		return nil, err
 	}
 
-	// Handle container name, alias, stereotype, color
-	// Name rules:
-	// - Name and alias must be a string or Identifier
-	// - Name and alias CAN be of the same type
-	// - if Name and alias are of the same type, alias is on the left
-	// and Name is on the right of 'as' keyword
-
-	if containerClass != keyword.Together {
-		if err := p.parseContainerHeader(container); err != nil {
-			syncToLineOrBlockEnd(p.stream)
-			return nil, err
-		}
-	}
-
-	lbraceTok, ok := p.stream.TryConsumeType(tokenizer.LBRACE)
-	if !ok {
-		if err := consumeStatementEnd(p.stream); err != nil {
-			return nil, err
-		}
+	if l.AssertEnd() {
 		return container, nil
+	}
+	lbraceTok, ok := l.TryConsumeType(tokenizer.LBRACE)
+	if !ok {
+		return nil, NewParserError(l.Peek(), "unexpected trailing tokens")
 	}
 	container.LBrace = lbraceTok.Span.Start
 
-	p.stream.EmitCommentToks()
-	container.TrailingTrivia = p.dumpTrivia()
-	if !p.stream.AssertType(tokenizer.NEWLINE) && !p.stream.AssertType(tokenizer.RBRACE) {
-		p.recordError(p.stream.PeekAt(0), container, "container statements must start on a new line")
+	if !l.AssertEnd() && !l.AssertType(tokenizer.RBRACE) {
+		err := NewParserError(l.Peek(), "container statements must start on a new line")
+		ctx.diagnostics.RecordError(err, l.Peek().Span, container)
 	}
 
-	unclosedBlockErr := ast.NewUnclosedBlockError(tok.Literal, "}")
+	container.TrailingTrivia = dumpTrivia(feed)
+	for !l.AssertType(tokenizer.RBRACE) {
+		next := feed.PeekLine()
+		if next.IsEOF() || isEndMarker(&next) {
+			err := ast.NewUnclosedBlockError(keywordToken.Literal, "}")
+			ctx.diagnostics.RecordError(err, lbraceTok.Span, container)
+			return container, nil
+		}
+		if next.AssertType(tokenizer.RBRACE) {
+			l = feed.EmitLine()
+			break
+		}
+		if next.AssertEnd() {
+			feed.EmitLine()
+			continue
+		}
 
-	for {
-		p.skipBlankLines()
-		tok := p.stream.PeekAt(0)
-		if tok.Type == tokenizer.EOF || isEndMarker(p.stream) {
-			p.ast.RecordError(unclosedBlockErr, lbraceTok.Span, container)
-			break
-		}
-		if tok.Type == tokenizer.RBRACE {
-			break
-		}
-		mark := p.mark(tok)
-		leading := p.dumpTrivia()
-		stmt, err := p.parseContainerStatement()
-		span := p.span(mark)
+		leading := dumpTrivia(feed)
+		stmt, err := parseContainerStatement(feed, ctx)
+		span := tokenizer.SpanEnclosing(next.Peek(), feed.LastSemanticToken())
 		if err != nil {
-			stmt = p.badStatement(err, span)
+			stmt = badStatement(err, span, ctx.diagnostics)
 		}
-		stmt.SetMetadata(span, leading, p.dumpTrivia())
+		stmt.SetMetadata(span, leading, dumpTrivia(feed))
 		container.Statements = append(container.Statements, stmt)
 	}
 
-	if rbraceTok, ok := p.stream.TryConsumeType(tokenizer.RBRACE); ok {
-		container.RBrace = rbraceTok.Span.Start
-		if err := consumeStatementEnd(p.stream); err != nil {
-			return nil, err
-		}
+	container.RBrace = l.Emit().Span.Start
+	if !l.AssertEnd() {
+		return nil, NewParserError(l.Peek(), "unexpected trailing tokens")
 	}
 
 	return container, nil
 }
 
-func (p *Parser) parseContainerHeader(cntr *ast.Container) error {
+func parseContainerHeader(l *stream.Line, separator string, diagnostics *ast.DiagnosticList) (*ast.Container, error) {
+	containerClass := keyword.Classify(l.Emit().Literal)
+	cntr := &ast.Container{
+		Kind: mapKeywordToContainerKind(containerClass),
+	}
+	if containerClass == keyword.Together {
+		return cntr, nil
+	}
 	var err error
-	cntr.Alias, cntr.Identifier, err = p.parseContainerIdentAndAlias()
+	cntr.Alias, cntr.Identifier, err = parseContainerIdentAndAlias(l, separator)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	preTags, err := tryReadTags(p.stream)
+	preTags, err := tryReadTags(l)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	cntr.Stereotype, err = tryParseStereotype(p.stream)
+	cntr.Stereotype, err = tryParseStereotype(l)
 	if err != nil && !errors.Is(err, stream.ErrStartMarkerNotFound) {
-		return err
+		return nil, err
 	}
-	postTags, err := tryReadTags(p.stream)
+	tagsStartTok := l.Peek()
+	postTags, err := tryReadTags(l)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	span := tokenizer.SpanEnclosing(tagsStartTok, l.Prev())
 	if len(preTags) > 0 {
 		if len(postTags) > 0 {
-			log.Printf("warning: tags %v after stereotype on container %q are ignored in favor of pre-stereotype tags %v\n", postTags, cntr.Identifier.EntityName(), preTags)
+			err := fmt.Errorf("tags %v after stereotype on container %q are ignored in favor of pre-stereotype tags %v\n", postTags, cntr.Identifier.EntityName(), preTags)
+			diagnostics.RecordMessage(ast.SeverityWarning, err, span, cntr)
 		}
 		cntr.Tags = preTags
 	} else if len(postTags) > 0 {
 		cntr.Tags = postTags
 	}
 
-	if p.stream.AssertType(tokenizer.HASH) {
-		mark := p.mark(p.stream.PeekAt(0))
-		style, err := p.parseContainerStyle()
+	if l.AssertType(tokenizer.HASH) {
+		startTok := l.Peek()
+		style, err := parseContainerStyle(l)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		style.Span = p.span(mark)
+		style.Span = tokenizer.SpanEnclosing(startTok, l.Prev())
 		cntr.Style = style
 	}
 
-	return nil
+	return cntr, nil
 }
 
 // parseContainerIdentAndAlias parses the container name and alias.
@@ -212,39 +209,33 @@ func (p *Parser) parseContainerHeader(cntr *ast.Container) error {
 // - Alias (Ident)
 // - Identifier (TargetRef)
 // - error
-func (p *Parser) parseContainerIdentAndAlias() (ast.Ident, ast.TargetRef, error) {
-	firstTok := p.stream.PeekAt(0)
+func parseContainerIdentAndAlias(l *stream.Line, separator string) (ast.Ident, ast.TargetRef, error) {
+	firstTok := l.Peek()
 	var (
 		lhsIdent    ast.Ident
 		lhsTarget   ast.TargetRef
 		lhsIsTarget bool
-		err         error
 	)
 
 	switch firstTok.Type {
 	case tokenizer.STRING:
-		lhsIdent = ast.IdentFromToken(p.stream.Emit())
+		lhsIdent = ast.IdentFromToken(l.Emit())
 	case tokenizer.IDENTIFIER:
-		lhsTarget, err = parseTargetRef(p.stream, p.separator)
-		if err != nil {
-			return ast.Ident{}, ast.TargetRef{}, err
-		}
-		if lhsTarget.Member != nil {
-			return ast.Ident{}, ast.TargetRef{}, NewParserErrorAtIdent(lhsTarget.Name, "container name contains unexpected member")
-		}
+		lhsTarget = parseQualifiedName(l, separator)
 		lhsIsTarget = true
 	default:
 		return ast.Ident{}, ast.TargetRef{}, NewParserError(firstTok, "Expected identifier or string for container name")
 	}
 
-	if _, ok := p.stream.TryConsumeKW(keyword.Alias); !ok {
+	if !l.AssertKW(keyword.Alias) {
 		if lhsIsTarget {
 			return ast.Ident{}, lhsTarget, nil
 		}
 		return ast.Ident{}, ast.TargetRef{Name: lhsIdent}, nil
 	}
 
-	secondTok := p.stream.PeekAt(0)
+	l.Emit()
+	secondTok := l.Peek()
 	var (
 		rhsIdent    ast.Ident
 		rhsTarget   ast.TargetRef
@@ -253,15 +244,9 @@ func (p *Parser) parseContainerIdentAndAlias() (ast.Ident, ast.TargetRef, error)
 
 	switch secondTok.Type {
 	case tokenizer.STRING:
-		rhsIdent = ast.IdentFromToken(p.stream.Emit())
+		rhsIdent = ast.IdentFromToken(l.Emit())
 	case tokenizer.IDENTIFIER:
-		rhsTarget, err = parseTargetRef(p.stream, p.separator)
-		if err != nil {
-			return ast.Ident{}, ast.TargetRef{}, err
-		}
-		if rhsTarget.Member != nil {
-			return ast.Ident{}, ast.TargetRef{}, NewParserErrorAtIdent(rhsTarget.Name, "container alias contains unexpected member")
-		}
+		rhsTarget = parseQualifiedName(l, separator)
 		rhsIsTarget = true
 	default:
 		return ast.Ident{}, ast.TargetRef{}, NewParserError(secondTok, "Expected identifier or string for container alias")

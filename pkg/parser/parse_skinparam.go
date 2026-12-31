@@ -133,9 +133,7 @@ func parseSkinparamStatement(feed lineFeedWithTrivia, diagnostics *ast.Diagnosti
 		span := tokenizer.SpanEnclosing(next.Peek(), feed.LastSemanticToken())
 		trailing := dumpTrivia(feed)
 		if err != nil {
-			member = &ast.BadStatement{
-				Diagnostic: diagnostics.RecordError(err, span, member),
-			}
+			member = badStatement(err, span, diagnostics)
 		}
 		member.SetMetadata(span, leading, trailing)
 		block.Statements = append(block.Statements, member)

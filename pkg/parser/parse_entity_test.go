@@ -509,6 +509,7 @@ func TestParseEntityMember(t *testing.T) {
 		input   string
 		want    ast.Member
 		wantErr string
+		errText string
 	}{
 		{
 			name:  "class separator dots",
@@ -574,12 +575,14 @@ func TestParseEntityMember(t *testing.T) {
 			name:    "misplaced closing brace",
 			input:   "{static} name int }",
 			wantErr: "closing brace must start a new line",
+			errText: "}",
 		},
 	}
 
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
-			ts := stream.NewTokenStream("class Example {\n" + tc.input + "\nnext int\n}\nclass Next {}")
+			input := "class Example {\n" + tc.input + "\nnext int\n}\nclass Next {}"
+			ts := stream.NewTokenStream(input)
 			var diagnostics ast.DiagnosticList
 			ent, err := parseEntity(ts, ".", dialect.NewGoDialect(), &diagnostics)
 			require.NoError(t, err)
@@ -592,6 +595,12 @@ func TestParseEntityMember(t *testing.T) {
 				require.Len(t, diagnostics, 1)
 				require.Contains(t, diagnostics[0].Message, tc.wantErr)
 				require.IsType(t, &ast.BadMember{}, members[0])
+				require.Same(t, members[0], diagnostics[0].Node)
+				if tc.errText != "" {
+					span := diagnostics[0].Span
+					require.Equal(t, tc.errText, input[span.Start.Offset:span.End.Offset])
+					require.Equal(t, tc.input, input[members[0].Span().Start.Offset:members[0].Span().End.Offset])
+				}
 			} else {
 				require.Empty(t, diagnostics)
 				testutil.SemanticEqual(t, tc.want, members[0])
@@ -805,17 +814,13 @@ func TestContainerInlineMemberRecovery(t *testing.T) {
   Second : +b string
 }`
 
-	p := Parser{
-		stream:  stream.NewTokenStream(input),
-		Dialect: dialect.NewGoDialect(),
-		ast:     &ast.Diagram{},
-	}
-	cont, err := p.parseContainer()
+	var diagnostics ast.DiagnosticList
+	ctx := parsingContext{dialect: dialect.NewGoDialect(), diagnostics: &diagnostics}
+	cont, err := parseContainer(stream.NewTokenStream(input), ctx)
 	require.NoError(t, err)
 
 	require.NotNil(t, cont)
-	require.True(t, p.ast.HasErrors(), "expected parser to record diagnostics on bad syntax in container")
-	require.Len(t, p.ast.Diagnostics, 1)
+	require.Len(t, diagnostics, 1)
 
 	require.Len(t, cont.Statements, 3)
 

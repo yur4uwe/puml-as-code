@@ -301,8 +301,7 @@ func TestParseLayoutDirectives(t *testing.T) {
   class Foo
 }
 `
-		p := newParser(input)
-		cont, err := p.parseContainer()
+		cont, err := parseContainer(stream.NewTokenStream(input), parsingContext{dialect: dialect.NewGoDialect()})
 		require.NoError(t, err)
 		require.NotNil(t, cont)
 		require.Len(t, cont.Statements, 2)
@@ -423,18 +422,14 @@ func TestParseLayoutDirectives_Recovery(t *testing.T) {
 }
 `
 
-		p := Parser{
-			stream:  stream.NewTokenStream(input),
-			Dialect: dialect.NewGoDialect(),
-			ast:     &ast.Diagram{},
-		}
-		cont, err := p.parseContainer()
+		var diagnostics ast.DiagnosticList
+		ctx := parsingContext{dialect: dialect.NewGoDialect(), diagnostics: &diagnostics}
+		cont, err := parseContainer(stream.NewTokenStream(input), ctx)
 		require.NoError(t, err)
 
 		require.NotNil(t, cont)
-		require.True(t, p.ast.HasErrors())
-		require.Len(t, p.ast.Diagnostics, 1)
-		require.Contains(t, p.ast.Diagnostics[0].Message, "Horizontal alignment already set")
+		require.Len(t, diagnostics, 1)
+		require.Contains(t, diagnostics[0].Message, "Horizontal alignment already set")
 
 		require.Len(t, cont.Statements, 2)
 

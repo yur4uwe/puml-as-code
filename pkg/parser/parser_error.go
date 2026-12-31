@@ -41,26 +41,23 @@ func WrapParserError(tok tokenizer.Token, err error) error {
 	return ParserError{Err: err, Span: tok.Span}
 }
 
-// Keep the entire statement for recovery, but highlight the offending syntax.
-func (p *Parser) badStatement(err error, span tokenizer.SourceSpan) *ast.BadStatement {
+// Keep the full span on the recovery node, but highlight the offending syntax.
+func diagnosticSpan(err error, fallback tokenizer.SourceSpan) tokenizer.SourceSpan {
 	var perr ParserError
 	if errors.As(err, &perr) {
-		span = perr.Span
+		return perr.Span
 	}
+	return fallback
+}
+
+func badStatement(err error, span tokenizer.SourceSpan, diagnostics *ast.DiagnosticList) *ast.BadStatement {
 	bad := &ast.BadStatement{}
-	bad.Diagnostic = p.ast.RecordError(err, span, bad)
+	bad.Diagnostic = diagnostics.RecordError(err, diagnosticSpan(err, span), bad)
 	return bad
 }
 
-// Keep the token context of a parser error while deriving its diagnostic span.
-func (p *Parser) recordError(tok tokenizer.Token, node ast.Node, message string) *ast.Diagnostic {
-	return p.ast.RecordError(NewParserError(tok, message), tok.Span, node)
-}
-
-func (p *Parser) recordErrorf(tok tokenizer.Token, node ast.Node, format string, args ...any) *ast.Diagnostic {
-	return p.ast.RecordError(NewParserErrorf(tok, format, args...), tok.Span, node)
-}
-
-func (p *Parser) recordWarningf(tok tokenizer.Token, node ast.Node, format string, args ...any) *ast.Diagnostic {
-	return p.ast.RecordWarning(NewParserErrorf(tok, format, args...), tok.Span, node)
+func badMember(err error, span tokenizer.SourceSpan, diagnostics *ast.DiagnosticList) *ast.BadMember {
+	bad := &ast.BadMember{}
+	bad.Diagnostic = diagnostics.RecordError(err, diagnosticSpan(err, span), bad)
+	return bad
 }

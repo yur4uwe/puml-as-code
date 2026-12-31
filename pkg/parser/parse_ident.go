@@ -1,6 +1,8 @@
 package parser
 
 import (
+	"fmt"
+
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/tokenizer"
 )
@@ -22,44 +24,45 @@ func isRelStartArrow(tok tokenizer.Token) bool {
 	}
 }
 
-// disambiguateIdent leaves the first token pending when delegating to keyword parsing.
-func (p *Parser) disambiguateIdent() (ast.Statement, error) {
-	prev := p.stream.PeekAt(0)
+// disambiguateIdent looks at stream to decide which statement is currently pending and dispatches accordingly
+func disambiguateIdent(feed lineFeedWithTrivia, ctx parsingContext) (ast.Statement, error) {
+	l := feed.PeekLine()
+	prev := l.Peek()
 	offset := 1
 	var directions []tokenizer.Token
 	for {
-		n := matchQualifiedPartAt(p.stream, p.separator, prev, offset)
+		n := matchQualifiedPartAt(&l, ctx.separator, prev, offset)
 		if n == 0 {
 			break
 		}
 		offset += n
-		prev = p.stream.PeekAt(offset - 1)
+		prev = l.PeekAt(offset - 1)
 		switch prev.Literal {
 		case "left", "right", "up", "down":
 			directions = append(directions, prev)
 		}
 	}
-	next := p.stream.PeekAt(offset)
-	if next.Type == tokenizer.COLON && p.stream.PeekAt(offset+1).Type != tokenizer.COLON {
-		l := p.stream.EmitLine()
-		im := parseInlineMember(l, p.separator, p.Dialect, &p.ast.Diagnostics)
+	next := l.PeekAt(offset)
+	if next.Type == tokenizer.COLON && l.PeekAt(offset+1).Type != tokenizer.COLON {
+		im := parseInlineMember(feed.EmitLine(), ctx.separator, ctx.dialect, ctx.diagnostics)
 		if im.Member != nil {
-			im.Member.SetMetadata(im.Member.Span(), p.dumpTrivia(), nil)
+			im.Member.SetMetadata(im.Member.Span(), dumpTrivia(feed), nil)
 		}
 		return im, nil
 	}
 	// A qualified target without a single colon commits to relationship syntax.
 	for _, dir := range directions {
-		p.recordWarningf(dir, nil, "%q has no effect on relationship", dir.Literal)
+		err := fmt.Errorf("%q has no effect on relationship", dir.Literal)
+		ctx.diagnostics.RecordMessage(ast.SeverityInfo, err, dir.Span, nil)
 	}
 	if offset == 1 {
 		switch next.Type {
 		case tokenizer.LANGLE:
-			if p.stream.PeekAt(2).Type == tokenizer.LANGLE {
+			if l.PeekAt(2).Type == tokenizer.LANGLE {
 				return nil, nil // hide <<stereotype>>
 			}
 		case tokenizer.DOT:
-			if p.stream.PeekAt(2).Type == tokenizer.NUMBER {
+			if l.PeekAt(2).Type == tokenizer.NUMBER {
 				return nil, nil // scale .5
 			}
 		}
@@ -69,26 +72,26 @@ func (p *Parser) disambiguateIdent() (ast.Statement, error) {
 		// The arrow or member reference commits to a relationship.
 	case offset > 1:
 		if next.Type != tokenizer.STRING {
-			syncToLineOrBlockEnd(p.stream)
-			return nil, identError(prev, next, "expected relationship arrow or ':' after qualified target")
+			feed.EmitLine()
+			return nil, NewParserError(next, "expected relationship arrow or ':' after qualified target")
 		}
 	case next.Type == tokenizer.STRING:
 		// Distinguish multiplicity from a quoted declaration with generics,
 		// a stereotype or a color.
-		after := p.stream.PeekAt(offset + 1)
+		after := l.PeekAt(offset + 1)
 		switch after.Type {
 		case tokenizer.LANGLE:
-			tok := p.stream.PeekAt(offset + 2)
+			tok := l.PeekAt(offset + 2)
 			switch tok.Type {
 			case tokenizer.PIPE, tokenizer.DOT, tokenizer.DASH:
 			case tokenizer.LANGLE, tokenizer.IDENTIFIER:
 				return nil, nil
 			default:
-				syncToLineOrBlockEnd(p.stream)
-				return nil, identError(after, tok, "must be either relationship continuation or generic identifier")
+				feed.EmitLine()
+				return nil, NewParserError(tok, "must be either relationship continuation or generic identifier")
 			}
 		case tokenizer.HASH:
-			tok := p.stream.PeekAt(offset + 2)
+			tok := l.PeekAt(offset + 2)
 			if tok.Type != tokenizer.DASH && tok.Type != tokenizer.DOT {
 				return nil, nil
 			}
@@ -100,14 +103,6 @@ func (p *Parser) disambiguateIdent() (ast.Statement, error) {
 	default:
 		return nil, nil
 	}
-	l := p.stream.EmitLine()
-	return parseRelationship(&l, p.separator, &p.ast.Diagnostics)
-}
-
-// At line end, keep the detached line's diagnostic position before trailing trivia.
-func identError(prev, next tokenizer.Token, message string) error {
-	if next.Type == tokenizer.NEWLINE || next.Type == tokenizer.EOF {
-		return NewParserErrorAt(tokenizer.SourceSpan{Start: prev.Span.End, End: prev.Span.End}, message)
-	}
-	return NewParserError(next, message)
+	l = feed.EmitLine()
+	return parseRelationship(&l, ctx.separator, ctx.diagnostics)
 }
