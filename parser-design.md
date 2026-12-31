@@ -1,14 +1,14 @@
 # Parser design decisions
 
-This records design choices, including ones the parser does not yet implement.
-See the [parser call tree](parser-levels.md) for the current split between
-line-based and stream-based procedures.
+The line migration is complete. The [parser call graph](parser-levels.md)
+shows where the parser uses detached lines, line feeds and continuous token
+traversal. The [trivia migration](#planned-trivia-migration) is separate.
 
 ## Settled decisions
 
 ### A line is a detached sequence of tokens
 
-A [Line](pkg/parser/line.go) contains semantic tokens up to a lexer-emitted
+A [Line](pkg/stream/line.go) contains semantic tokens up to a lexer-emitted
 `NEWLINE` or EOF. A physical newline inside a string or block comment does not
 end the line. A logical line can therefore span several physical lines.
 
@@ -66,6 +66,41 @@ resume tokenization with absolute source coordinates.
   a `Line` without a `*Parser` receiver. Only procedures that need more input
   require access to a feed or stream.
 
+`PeekLine()` leaves the input pending. Once [identifier dispatch](pkg/parser/parse_ident.go)
+recognizes malformed syntax, it must consume that line. `EmitLine()` already
+consumes the terminating newline, so a caller that receives an error must
+not skip another line. Styles and sprites use [stream synchronization](pkg/parser/syncs.go)
+when they have consumed only part of a line.
+
+### Statement spans
+
+The enclosing procedure records the start before dispatch and reads
+`LastSemanticTokenEnd()` afterwards. This works for a single line, a nested
+block or a recovered `BadStatement`. The diagnostic can highlight a smaller
+region. A concrete parser can return its own node type without returning
+metadata separately.
+
+The [line feed](pkg/parser/line.go) restricts access to the underlying
+`TokenStream`. `LastSemanticTokenEnd()` is the exclusive end of consumed
+syntax, not the cursor position. Comments, newlines and EOF do not move it.
+
+For example, after emitting `class Foo ' comment` and its newline:
+
+- `LastSemanticTokenEnd()` points just past `Foo`.
+- `Line.Span.End` is past the newline.
+- The next `PeekLine()` inspects the following line.
+
+`Line.Span.Start` includes a leading block comment if it is the first raw
+token. `Line.Peek().Span.Start` at the initial cursor skips that comment.
+Container and skinparam children currently use the raw start, while diagram
+statements use the first semantic token.
+
+## Planned trivia migration
+
+The [current parser](docs/parser-trivia.md) drains comments with `dumpTrivia`
+and attaches them through `BaseNode.SetMetadata`. The following design
+replaces that contract.
+
 ### Comment retrieval and classification
 
 Keep comments out of semantic token traversal. Collect them once in source
@@ -103,59 +138,35 @@ Comments between tokens of a statement remain available by position. A query
 over a whole container also finds its children's comments, so containment
 alone does not establish ownership.
 
-## Cleanup after line migration
-
-After `EmitLine()`, a syntax error on that line must not advance the feed
-again. [Identifier dispatch](pkg/parser/parse_ident.go) must still consume
-the malformed line when it commits after `PeekLine()`. Styles and sprites
-use [stream synchronization](pkg/parser/syncs.go) because they consume tokens
-across lines.
-
-1. **Make statement spans explicit.** [Skinparam](pkg/parser/parse_skinparam.go)
-   uses `LastSemanticToken()` because a recursive call can consume several
-   lines. Have the procedure that consumes the statement establish its syntax
-   span, including on error. Once callers can attach metadata without reading
-   the stream's last token, remove `LastSemanticToken()` from
-   [`lineFeedWithTrivia`](pkg/parser/line.go).
-2. **Replace destructive trivia collection.** Follow [comment retrieval and
-   classification](#comment-retrieval-and-classification). Retire `dumpTrivia`
-   once enclosing procedures can assign comments by source span. Check opener,
-   member and closer comments, including empty and unclosed blocks.
-3. **Verify recovery and update the [call tree](parser-levels.md).** Put a
-   valid statement after malformed input. Check that it survives, the bad
-   statement retains its span and trivia, and the enclosing parser receives
-   its closing marker. Run `go test ./...` including golden tests.
-
-## Proposed interfaces and open questions
-
-### Boundary-respecting line feeds
-
-The current [dispatcher](pkg/parser/parser.go) peeks because some branches
-still consume the underlying stream. Once dispatch can consume a whole line
-up front, `NextSemanticLine() (Line, bool)` could replace `EmitNonEmptyLine`,
-`PeekNonEmptyLine` and the separate `consumeLine` step.
-
-- Return `false` at EOF or a protected boundary without consuming the boundary.
-  The owning procedure must still be able to read its delimiter.
-- Decide whether nested boundaries need scoped feeds or per-call stop
-  conditions. A separate `feed.AssertEnd()` may be redundant.
-- `l.AssertEnd()` could express `l.Remaining() == 0` locally.
-- Define how to hand off an opening line already consumed by the dispatcher
-  when an embedded grammar starts midway through it. Flushing lookahead alone
-  cannot recover input already committed.
-
 ### AST envelopes
 
-Prefer the enclosing procedure supplying metadata through
-[`ast.Spanned[T]`](pkg/parser/ast/ast.go). For example, `[]Spanned[Member]`
-would expose `Span`, `Leading` and `Trailing` directly while keeping the
-payload polymorphic. This follows the pattern of
+Have the enclosing procedure wrap each statement or member in
+[`ast.Spanned[T]`](pkg/parser/ast/ast.go). Collections such as
+`[]Spanned[Statement]` and `[]Spanned[Member]` expose `Span`, `Leading` and
+`Trailing` directly while keeping the payload polymorphic. This follows the pattern of
 [`FieldDeclaration`](pkg/parser/ast/class_member.go): the dialect supplies a
 field, and the enclosing parser adds visibility and modifiers.
 
 The broader replacement of `Node` and `BaseNode` remains open. Internal
 syntax positions such as braces still belong to the production. How to
 represent comments inside an empty body is separate from how to retrieve them.
+
+### Verification
+
+Check opener, member and closer comments in nested, empty and unclosed blocks.
+Follow malformed input with a valid statement. Verify that it survives, the
+bad statement retains its span and trivia, and the enclosing parser receives
+its closing marker. Check [formatter output](pkg/formatter/comments.go) for
+missing or duplicated comments. Run `go test ./...` including golden tests.
+
+## Open questions
+
+### Boundary-respecting line feeds
+
+If nested grammars need protected boundaries, decide whether to scope the
+feed or pass stop conditions per call. Leave the delimiter pending for its
+owner. Dispatch must still allow styles and sprites to start reading from
+the opening token.
 
 ### Configuration
 
