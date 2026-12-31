@@ -121,13 +121,9 @@ func (p *Parser) Parse(input string) (*ast.Diagram, error) {
 		p.skipBlankLines()
 		if p.stream.AssertType(tokenizer.EOF) {
 			if !p.IsBoundless {
-				eofDiagnst := &ast.Diagnostic{
-					ID:      len(p.ast.Diagnostics),
-					Message: stream.ErrUnexpectedEOF.Error(),
-					Span:    p.stream.LastSemanticToken().Span,
-					Err:     stream.ErrUnexpectedEOF,
-				}
-				p.ast.RecordDiagnostic(eofDiagnst)
+				eofTok := p.stream.Emit()
+				err := WrapParserError(eofTok, stream.ErrUnexpectedEOF)
+				p.ast.Diagnostics.RecordError(err, eofTok.Span, nil)
 			}
 			break
 		}
@@ -151,7 +147,8 @@ func (p *Parser) Parse(input string) (*ast.Diagram, error) {
 		p.ast.Statements = append(p.ast.Statements, stmt)
 		if closerEncountered {
 			if endBound, ok := stmt.(*ast.DiagramBound); ok && endBound.Type != startBound.Type {
-				p.ast.RecordErrorMessage(endBound.NodeSpan, endBound, "types of starting and ending markers don't match")
+				err := errors.New("types of starting and ending markers don't match")
+				p.ast.Diagnostics.RecordError(err, endBound.NodeSpan, endBound)
 			}
 			break
 		}

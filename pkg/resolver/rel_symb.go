@@ -57,13 +57,13 @@ func newRelationshipSymbol(tbl *SymbolTable, rel *ast.Relationship, pkgPath []st
 	if headL >= HeadContainment && headR >= HeadContainment {
 		if headL == HeadGeneralization && headR == HeadGeneralization {
 			err := NewResolutionErrorf(rel, "cannot have bidirectional inheritance: %s and %s", rel.LHS.EntityName(), rel.RHS.EntityName())
-			tbl.ast.RecordError(err, rel.Span(), rel)
+			tbl.ast.Diagnostics.RecordError(err, rel.Span(), rel)
 		} else if headL == HeadContainment && headR == HeadContainment {
 			err := NewResolutionErrorf(rel, "cannot have bidirectional composition/aggregation: %s and %s", rel.LHS.EntityName(), rel.RHS.EntityName())
-			tbl.ast.RecordError(err, rel.Span(), rel)
+			tbl.ast.Diagnostics.RecordError(err, rel.Span(), rel)
 		} else {
 			err := NewResolutionErrorf(rel, "conflicting relationship heads: cannot combine %s and %s on the same line", typeL, typeR)
-			tbl.ast.RecordError(err, rel.Span(), rel)
+			tbl.ast.Diagnostics.RecordError(err, rel.Span(), rel)
 		}
 		return nil
 	}

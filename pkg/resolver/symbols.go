@@ -59,7 +59,7 @@ func resolveNote(tbl *SymbolTable, note *ast.Note, prevRelationship *Relationshi
 	if note.Target != nil && note.Target.EntityName() == "link" {
 		if prevRelationship == nil {
 			err := NewResolutionErrorf(note, "no relationship found for link note %s", note.Text)
-			tbl.ast.RecordError(err, note.Span(), note)
+			tbl.ast.Diagnostics.RecordError(err, note.Span(), note)
 		} else {
 			prevRelationship.Notes = append(prevRelationship.Notes, note)
 		}
@@ -77,7 +77,7 @@ func resolveNote(tbl *SymbolTable, note *ast.Note, prevRelationship *Relationshi
 	if note.Target != nil {
 		if note.Target.Name.IsZero() {
 			err := NewResolutionErrorf(note, "empty target for note")
-			tbl.ast.RecordError(err, note.Span(), note)
+			tbl.ast.Diagnostics.RecordError(err, note.Span(), note)
 			tbl.Notes = append(tbl.Notes, note)
 			return
 		}
