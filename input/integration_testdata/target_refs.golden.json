@@ -812,7 +812,7 @@
       }
     },
     {
-      "Kind": "targeted",
+      "Kind": "relative",
       "Text": "Note on package entity",
       "Direction": "right",
       "Target": {
@@ -895,7 +895,7 @@
       }
     },
     {
-      "Kind": "targeted",
+      "Kind": "relative",
       "Text": "Note on method parens",
       "Direction": "left",
       "Target": {
@@ -1029,7 +1029,7 @@
       }
     },
     {
-      "Kind": "targeted",
+      "Kind": "relative",
       "Text": "Note on quoted signature",
       "Direction": "top",
       "Target": {

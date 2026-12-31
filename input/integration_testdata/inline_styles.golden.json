@@ -1204,7 +1204,7 @@
       }
     },
     {
-      "Kind": "targeted",
+      "Kind": "relative",
       "Text": "Simple note on entity",
       "Direction": "right",
       "Target": {
@@ -1284,7 +1284,7 @@
       }
     },
     {
-      "Kind": "targeted",
+      "Kind": "relative",
       "Text": "Gradient note on entity",
       "Direction": "left",
       "Target": {
