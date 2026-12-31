@@ -28,15 +28,3 @@ func syncToLineOrBlockEnd(ts *stream.TokenStream) {
 	ts.EmitCommentToks()
 	ts.TryConsumeType(tokenizer.NEWLINE)
 }
-
-func (p *Parser) syncToBlockStart() []tokenizer.Token {
-	var consumed []tokenizer.Token
-	for !p.stream.AssertAnyType(
-		tokenizer.NEWLINE,
-		tokenizer.EOF,
-		tokenizer.LBRACE,
-	) && !isEndMarker(p.stream) {
-		consumed = append(consumed, p.stream.Emit())
-	}
-	return consumed
-}

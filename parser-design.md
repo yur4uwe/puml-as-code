@@ -105,30 +105,23 @@ alone does not establish ownership.
 
 ## Cleanup after line migration
 
-Revisit these items after migrating [notes](pkg/parser/parse_notes.go),
-[containers](pkg/parser/parse_container.go), [identifier lookahead](pkg/parser/parse_ident.go)
-and [statement dispatch](pkg/parser/parser.go). Styles and sprites still need
-continuous token traversal.
+After `EmitLine()`, a syntax error on that line must not advance the feed
+again. [Identifier dispatch](pkg/parser/parse_ident.go) must still consume
+the malformed line when it commits after `PeekLine()`. Styles and sprites
+use [stream synchronization](pkg/parser/syncs.go) because they consume tokens
+across lines.
 
-1. **Narrow cursor arguments.** Check each `tokenCursor` helper and its callers.
-   Switch to `*stream.Line` once only detached lines reach it. Check
-   [end-marker lookahead](pkg/parser/parse_bounds.go) separately: keep the
-   shared implementation while both lines and streams use it.
-2. **Remove redundant recovery.** After `EmitLine()`, a syntax error on that
-   line must not advance the feed again. Remove unused [synchronization
-   helpers](pkg/parser/syncs.go) after checking stream callers. Styles and
-   sprites still use `consumeStatementEnd`.
-3. **Make statement spans explicit.** [Skinparam](pkg/parser/parse_skinparam.go)
+1. **Make statement spans explicit.** [Skinparam](pkg/parser/parse_skinparam.go)
    uses `LastSemanticToken()` because a recursive call can consume several
    lines. Have the procedure that consumes the statement establish its syntax
    span, including on error. Once callers can attach metadata without reading
    the stream's last token, remove `LastSemanticToken()` from
    [`lineFeedWithTrivia`](pkg/parser/line.go).
-4. **Replace destructive trivia collection.** Follow [comment retrieval and
+2. **Replace destructive trivia collection.** Follow [comment retrieval and
    classification](#comment-retrieval-and-classification). Retire `dumpTrivia`
    once enclosing procedures can assign comments by source span. Check opener,
    member and closer comments, including empty and unclosed blocks.
-5. **Verify recovery and update the [call tree](parser-levels.md).** Put a
+3. **Verify recovery and update the [call tree](parser-levels.md).** Put a
    valid statement after malformed input. Check that it survives, the bad
    statement retains its span and trivia, and the enclosing parser receives
    its closing marker. Run `go test ./...` including golden tests.
