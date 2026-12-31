@@ -53,7 +53,7 @@ func TestStatementRecoveryOwnsOnlyMalformedInput(t *testing.T) {
 	}
 }
 
-func TestQualifiedNameCursors(t *testing.T) {
+func TestQualifiedNameCursor(t *testing.T) {
 	for _, tc := range []struct {
 		input, separator, name string
 		next                   tokenizer.TokenType
@@ -74,11 +74,9 @@ func TestQualifiedNameCursors(t *testing.T) {
 	} {
 		t.Run(tc.input+" separator "+tc.separator, func(t *testing.T) {
 			l := stream.NewTokenStream(tc.input).EmitLine()
-			for _, c := range []tokenCursor{stream.NewTokenStream(tc.input), &l} {
-				ref := parseQualifiedName(c, tc.separator)
-				require.Equal(t, tc.name, ref.EntityName())
-				require.Equal(t, tc.next, c.PeekAt(0).Type)
-			}
+			ref := parseQualifiedName(&l, tc.separator)
+			require.Equal(t, tc.name, ref.EntityName())
+			require.Equal(t, tc.next, l.Peek().Type)
 		})
 	}
 }

@@ -9,22 +9,21 @@ import (
 	"yur4uwe/pac/pkg/tokenizer"
 )
 
-func tryParseStereotype(c tokenCursor) (*ast.Stereotype, error) {
-	if c.PeekAt(0).Type != tokenizer.LANGLE || c.PeekAt(1).Type != tokenizer.LANGLE {
+func tryParseStereotype(l *stream.Line) (*ast.Stereotype, error) {
+	if !l.AssertType(tokenizer.LANGLE) || l.PeekAt(1).Type != tokenizer.LANGLE {
 		return nil, stream.ErrStartMarkerNotFound
 	}
-	first := c.Emit()
-	c.Emit()
+	first := l.Emit()
+	l.Emit()
 	var toks []tokenizer.Token
-	for c.PeekAt(0).Type != tokenizer.RANGLE || c.PeekAt(1).Type != tokenizer.RANGLE {
-		switch c.PeekAt(0).Type {
-		case tokenizer.EOL, tokenizer.NEWLINE, tokenizer.EOF, tokenizer.LBRACE:
+	for !l.AssertType(tokenizer.RANGLE) || l.PeekAt(1).Type != tokenizer.RANGLE {
+		if l.AssertEnd() || l.AssertType(tokenizer.LBRACE) {
 			return nil, stream.ErrUnexpectedEOF
 		}
-		toks = append(toks, c.Emit())
+		toks = append(toks, l.Emit())
 	}
-	c.Emit()
-	span := tokenizer.SpanEnclosing(first, c.Emit())
+	l.Emit()
+	span := tokenizer.SpanEnclosing(first, l.Emit())
 
 	stereo := &ast.Stereotype{
 		Value:    ast.MergeTokensIntoIdent(toks...),
@@ -138,28 +137,26 @@ func parseStereotypeSpotColor(toks []tokenizer.Token) (*ast.ColorRef, error) {
 	}
 }
 
-func parseColorExpr(c tokenCursor) (ast.ColorExpr, error) {
-	tok := c.PeekAt(0)
+func parseColorExpr(l *stream.Line) (ast.ColorExpr, error) {
+	tok := l.Peek()
 	if tok.Type != tokenizer.IDENTIFIER && tok.Type != tokenizer.NUMBER {
 		return nil, NewParserErrorf(tok, "unexpected token describing target color: %s(%s)", tok.Type, tok.Literal)
 	}
 
-	startCol := ast.FromToken(c.Emit())
-	switch c.PeekAt(0).Type {
-	case tokenizer.SLASH, tokenizer.BACKSLASH, tokenizer.PIPE, tokenizer.DASH:
-	default:
+	startCol := ast.FromToken(l.Emit())
+	if !l.AssertAnyType(tokenizer.SLASH, tokenizer.BACKSLASH, tokenizer.PIPE, tokenizer.DASH) {
 		return startCol, nil
 	}
 
-	gradType := ast.FromTokType(c.Emit().Type)
-	endTok := c.PeekAt(0)
+	gradType := ast.FromTokType(l.Emit().Type)
+	endTok := l.Peek()
 	if endTok.Type != tokenizer.IDENTIFIER && endTok.Type != tokenizer.NUMBER {
 		return nil, NewParserErrorf(endTok, "unexpected token describing target gradient end color: %s(%s)", endTok.Type, endTok.Literal)
 	}
 
 	return &ast.GradientColor{
 		Start:     startCol,
-		End:       ast.FromToken(c.Emit()),
+		End:       ast.FromToken(l.Emit()),
 		Direction: gradType,
 	}, nil
 }
@@ -230,14 +227,14 @@ func tryInterpretClassSeparator(l stream.Line) *ast.ClassSeparator {
 	}
 }
 
-func tryReadTags(c tokenCursor) ([]string, error) {
+func tryReadTags(l *stream.Line) ([]string, error) {
 	var tags []string
-	for c.PeekAt(0).Type == tokenizer.DOLLAR {
-		dollarTok := c.Emit()
-		if c.PeekAt(0).Type != tokenizer.IDENTIFIER {
+	for l.AssertType(tokenizer.DOLLAR) {
+		dollarTok := l.Emit()
+		if !l.AssertType(tokenizer.IDENTIFIER) {
 			return nil, NewParserError(dollarTok, "expected identifier after '$' for tag")
 		}
-		tags = append(tags, c.Emit().Literal)
+		tags = append(tags, l.Emit().Literal)
 	}
 	return tags, nil
 }

@@ -15,6 +15,10 @@ func isStartMarker(l stream.Line) bool {
 		strings.HasPrefix(l.PeekAt(1).Literal, "start")
 }
 
+type tokenCursor interface {
+	PeekAt(int) tokenizer.Token
+}
+
 func isEndMarker(c tokenCursor) bool {
 	return isEndMarkerAt(c, 0)
 }

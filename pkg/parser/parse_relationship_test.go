@@ -1277,11 +1277,9 @@ func TestParseTargetRef(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			l := stream.NewTokenStream(tc.input).EmitLine()
-			for _, c := range []tokenCursor{stream.NewTokenStream(tc.input), &l} {
-				got, err := parseTargetRef(c, ".")
-				require.NoError(t, err)
-				testutil.SemanticEqual(t, tc.want, got)
-			}
+			got, err := parseTargetRef(&l, ".")
+			require.NoError(t, err)
+			testutil.SemanticEqual(t, tc.want, got)
 		})
 	}
 }

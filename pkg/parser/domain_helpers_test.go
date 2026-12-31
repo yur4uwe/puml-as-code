@@ -8,13 +8,6 @@ import (
 	"yur4uwe/pac/pkg/stream"
 )
 
-func newParserForTest(input string) *Parser {
-	return &Parser{
-		stream: stream.NewTokenStream(input),
-		ast:    &ast.Diagram{},
-	}
-}
-
 func TestTryReadModifier(t *testing.T) {
 	l := stream.NewTokenStream("{abstract} {static} class").EmitLine()
 
@@ -33,7 +26,7 @@ func TestTryReadModifier(t *testing.T) {
 }
 
 func TestTryParseStereotype(t *testing.T) {
-	p := newParserForTest("<<stereotype>> << foo bar >> <<(S, #FF7700) MyStereotype>> <<(S) My Short Stereotype>>")
+	l := stream.NewTokenStream("<<stereotype>> << foo bar >> <<(S, #FF7700) MyStereotype>> <<(S) My Short Stereotype>>").EmitLine()
 
 	for _, tc := range []struct {
 		name              string
@@ -62,7 +55,7 @@ func TestTryParseStereotype(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			stereo, err := tryParseStereotype(p.stream)
+			stereo, err := tryParseStereotype(&l)
 			require.NoError(t, err)
 			require.Equal(t, tc.expectedValueStr, stereo.Value.Literal)
 			require.Equal(t, tc.expectedSpotRune, stereo.SpotRune)
@@ -339,8 +332,8 @@ func TestParseColorExpr(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := newParserForTest(tt.input)
-			got, err := parseColorExpr(p.stream)
+			l := stream.NewTokenStream(tt.input).EmitLine()
+			got, err := parseColorExpr(&l)
 			require.NoError(t, err)
 			if tt.wantRef != "" {
 				ref, ok := got.(*ast.ColorRef)
@@ -387,8 +380,8 @@ func TestParseColorExpr_Error(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := newParserForTest(tt.input)
-			got, err := parseColorExpr(p.stream)
+			l := stream.NewTokenStream(tt.input).EmitLine()
+			got, err := parseColorExpr(&l)
 			require.Error(t, err)
 			require.Nil(t, got)
 		})

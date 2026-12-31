@@ -19,11 +19,9 @@ end the line. A logical line can therefore span several physical lines.
 - Keep traversal operations such as `Peek`, `Emit` and `AssertType` familiar
   to callers of [TokenStream](pkg/stream/stream.go). API parity reduces the
   changes needed to move a procedure off `p.stream`.
-- A single-line procedure shared by a detached `Line` and the live stream during
-  the migration takes only the narrow `tokenCursor` interface in
-  [token_cursor](pkg/parser/token_cursor.go). This is a migration seam, not a general cursor
-  abstraction: once its stream callers are line-based, it should accept `*Line`
-  directly.
+- [Qualified names and target references](pkg/parser/parse_target.go) use
+  `*stream.Line`. Only [end-marker lookahead](pkg/parser/parse_bounds.go)
+  shares `tokenCursor` between lines and streams. It needs only `PeekAt`.
 - Treat exhaustion of a non-empty line as `EOL`. A procedure parsing one line
   should not have to check for `NEWLINE` after every token.
 
