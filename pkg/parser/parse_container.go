@@ -137,7 +137,10 @@ func parseContainer(feed lineFeedWithTrivia, ctx parsingContext) (*ast.Container
 
 		leading := dumpTrivia(feed)
 		stmt, err := parseContainerStatement(feed, ctx)
-		span := tokenizer.SpanEnclosing(next.Peek(), feed.LastSemanticToken())
+		span := tokenizer.SourceSpan{
+			Start: next.Peek().Span.Start,
+			End:   feed.LastSemanticTokenEnd(),
+		}
 		if err != nil {
 			stmt = badStatement(err, span, ctx.diagnostics)
 		}

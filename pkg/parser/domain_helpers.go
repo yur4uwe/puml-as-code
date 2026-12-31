@@ -238,21 +238,3 @@ func tryReadTags(l *stream.Line) ([]string, error) {
 	}
 	return tags, nil
 }
-
-type mark struct {
-	start tokenizer.Token
-}
-
-func (p *Parser) mark(tok tokenizer.Token) mark {
-	return mark{
-		start: tok,
-	}
-}
-
-func (p *Parser) span(m mark) tokenizer.SourceSpan {
-	return tokenizer.SpanEnclosing(m.start, p.stream.LastSemanticToken())
-}
-
-func (p *Parser) spanTo(m mark, endTok tokenizer.Token) tokenizer.SourceSpan {
-	return tokenizer.SpanEnclosing(m.start, endTok)
-}

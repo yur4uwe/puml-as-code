@@ -140,15 +140,18 @@ func parseEncoded(ts *stream.TokenStream) (*ast.SpriteEncoded, error) {
 		return nil, NewParserError(ts.PeekAt(0), "missing payload")
 	}
 
-	encodedStart := ts.PeekAt(0)
-	if encodedStart.Type != tokenizer.IDENTIFIER {
-		return nil, NewParserErrorf(encodedStart, "unexpected token after encoded image header, got %s(%s)", encodedStart.Type, encodedStart.Literal)
+	encodedStartTok := ts.PeekAt(0)
+	if encodedStartTok.Type != tokenizer.IDENTIFIER {
+		return nil, NewParserErrorf(encodedStartTok, "unexpected token after encoded image header, got %s(%s)", encodedStartTok.Type, encodedStartTok.Literal)
 	}
 	encoded := ts.ReadUntilNewline()
-	encodedEnd := ts.LastSemanticToken()
+	encodedEnd := ts.LastSemanticTokenEnd()
 	b.Data = ast.Ident{
 		Literal: encoded,
-		Span:    tokenizer.SpanEnclosing(encodedStart, encodedEnd),
+		Span: tokenizer.SourceSpan{
+			Start: encodedStartTok.Span.Start,
+			End:   encodedEnd,
+		},
 	}
 	return b, nil
 }

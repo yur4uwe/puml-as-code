@@ -128,7 +128,7 @@ func (p *Parser) Parse(input string) (*ast.Diagram, error) {
 			break
 		}
 
-		mark := p.mark(p.stream.PeekAt(0))
+		markTok := p.stream.PeekAt(0)
 		leading := p.dumpTrivia()
 		closerEncountered := !p.IsBoundless && isEndMarker(p.stream)
 		var stmt ast.Statement
@@ -139,7 +139,10 @@ func (p *Parser) Parse(input string) (*ast.Diagram, error) {
 		} else {
 			stmt, err = p.parseDiagramStatement()
 		}
-		span := p.span(mark)
+		span := tokenizer.SourceSpan{
+			Start: markTok.Span.Start,
+			End:   p.stream.LastSemanticTokenEnd(),
+		}
 		if err != nil {
 			stmt = badStatement(err, span, &p.ast.Diagnostics)
 		}

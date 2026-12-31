@@ -16,7 +16,7 @@ func consumeStatementEnd(ts *stream.TokenStream) error {
 	span := ts.PeekAt(0).Span
 	if !isEndMarker(ts) {
 		syncToLineOrBlockEnd(ts)
-		span.End = ts.LastSemanticToken().Span.End
+		span.End = ts.LastSemanticTokenEnd()
 	}
 	return NewParserErrorAt(span, "unexpected trailing tokens")
 }

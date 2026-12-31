@@ -11,12 +11,12 @@ type LineFeed interface {
 	PeekLine() stream.Line
 	EmitLine() stream.Line
 	SliceInput(start, end uint) string
+	LastSemanticTokenEnd() tokenizer.Pos
 }
 
 type lineFeedWithTrivia interface {
 	LineFeed
 	DumpCollectedTrivia() []tokenizer.Token
-	LastSemanticToken() tokenizer.Token
 }
 
 func (p *Parser) skipBlankLines() {

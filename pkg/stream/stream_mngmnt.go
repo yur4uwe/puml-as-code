@@ -84,7 +84,7 @@ func (ts *TokenStream) EmitRaw() tokenizer.Token {
 		sink.Receive(tok)
 	}
 	if tok.Type != tokenizer.EOF && tok.Type != tokenizer.NEWLINE && tok.Type != tokenizer.COMMENT {
-		ts.lastNonNewlineToken = tok
+		ts.lastNonNewlineTokenEnd = tok.Span.End
 	}
 	return tok
 }

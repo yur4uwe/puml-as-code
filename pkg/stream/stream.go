@@ -9,14 +9,15 @@ import (
 const maxConsecutiveEOF = 25
 
 type TokenStream struct {
-	source              string
-	lexer               *tokenizer.Lexer
-	collectedTrivia     []tokenizer.Token
-	buffer              []tokenizer.Token
-	bufferHead          int
-	sinks               []TokenSink
-	lastNonNewlineToken tokenizer.Token
-	eofEmitCount        int
+	source          string
+	lexer           *tokenizer.Lexer
+	collectedTrivia []tokenizer.Token
+	buffer          []tokenizer.Token
+	bufferHead      int
+	sinks           []TokenSink
+	eofEmitCount    int
+
+	lastNonNewlineTokenEnd tokenizer.Pos
 }
 
 func NewTokenStream(input string) *TokenStream {
@@ -104,6 +105,6 @@ func (ts *TokenStream) ReadTokensBetween(start, end []tokenizer.TokenType, stopT
 	return collected, span, nil
 }
 
-func (ts *TokenStream) LastSemanticToken() tokenizer.Token {
-	return ts.lastNonNewlineToken
+func (ts *TokenStream) LastSemanticTokenEnd() tokenizer.Pos {
+	return ts.lastNonNewlineTokenEnd
 }

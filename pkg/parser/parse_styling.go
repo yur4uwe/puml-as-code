@@ -96,7 +96,10 @@ func parseStyleStatement(ts *stream.TokenStream, diagnostics *ast.DiagnosticList
 		}
 		ts.TryConsumeType(tokenizer.SEMICOLON)
 	}
-	span := tokenizer.SpanEnclosing(start, ts.LastSemanticToken())
+	span := tokenizer.SourceSpan{
+		Start: start.Span.Start,
+		End:   ts.LastSemanticTokenEnd(),
+	}
 	if err != nil {
 		stmt = badStatement(err, span, diagnostics)
 	}
@@ -164,14 +167,14 @@ func parseStyleDeclaration(ts *stream.TokenStream) (*ast.StyleDeclaration, error
 	property := ts.Emit()
 	ts.TryConsumeType(tokenizer.COLON)
 	if atStyleStatementEnd(ts) {
-		pos := ts.LastSemanticToken().Span.End
+		pos := ts.LastSemanticTokenEnd()
 		return nil, NewParserErrorAt(tokenizer.SourceSpan{Start: pos, End: pos}, "expected value after style declaration")
 	}
 	first := ts.Emit()
 	for !atStyleStatementEnd(ts) {
 		ts.Emit()
 	}
-	value := ts.SliceInputEnclosingTokens(first, ts.LastSemanticToken())
+	value := ts.SliceInput(first.Span.Start.Offset, ts.LastSemanticTokenEnd().Offset)
 	ts.TryConsumeType(tokenizer.SEMICOLON)
 	return &ast.StyleDeclaration{Property: property.Literal, Value: value}, nil
 }
