@@ -34,8 +34,8 @@ func (ts *TokenStream) PeekRawTokenAt(idx int) tokenizer.Token {
 	return ts.buffer[len(ts.buffer)-1]
 }
 
-// PeekTokenAt returns the idx-th NON-tokenizer.COMMENT token in the stream.
-func (ts *TokenStream) PeekTokenAt(idx int) tokenizer.Token {
+// PeekAt returns the idx-th non-comment token in the stream.
+func (ts *TokenStream) PeekAt(idx int) tokenizer.Token {
 	nonCommentCount := 0
 	for rawIdx := 0; ; rawIdx++ {
 		tok := ts.PeekRawTokenAt(rawIdx)
@@ -84,7 +84,7 @@ func (ts *TokenStream) EmitRaw() tokenizer.Token {
 		sink.Receive(tok)
 	}
 	if tok.Type != tokenizer.EOF && tok.Type != tokenizer.NEWLINE && tok.Type != tokenizer.COMMENT {
-		ts.lastNonNewlineToken = tok
+		ts.lastNonNewlineTokenEnd = tok.Span.End
 	}
 	return tok
 }
@@ -92,7 +92,7 @@ func (ts *TokenStream) EmitRaw() tokenizer.Token {
 // Assert checks if the next token matches the given target (Type and Literal if literal is set).
 // Does not emit the token.
 func (ts *TokenStream) Assert(target tokenizer.Token) bool {
-	next := ts.PeekTokenAt(0)
+	next := ts.PeekAt(0)
 	if next.Type != target.Type {
 		return false
 	}
@@ -103,7 +103,7 @@ func (ts *TokenStream) Assert(target tokenizer.Token) bool {
 }
 
 func (ts *TokenStream) AssertType(targetType tokenizer.TokenType) bool {
-	return ts.PeekTokenAt(0).Type == targetType
+	return ts.PeekAt(0).Type == targetType
 }
 
 func (ts *TokenStream) AssertAny(targets ...tokenizer.Token) bool {
@@ -115,12 +115,12 @@ func (ts *TokenStream) AssertAnyType(targetTypes ...tokenizer.TokenType) bool {
 }
 
 func (ts *TokenStream) AssertKW(kw keyword.KeywordKind) bool {
-	return keyword.Classify(ts.PeekTokenAt(0).Literal) == kw
+	return keyword.Classify(ts.PeekAt(0).Literal) == kw
 }
 
 func (ts *TokenStream) AssertSeq(seq []tokenizer.Token) bool {
 	for i, t := range seq {
-		next := ts.PeekTokenAt(i)
+		next := ts.PeekAt(i)
 		if next.Type != t.Type {
 			return false
 		}
@@ -133,7 +133,7 @@ func (ts *TokenStream) AssertSeq(seq []tokenizer.Token) bool {
 
 func (ts *TokenStream) AssertTypeSeq(seq ...tokenizer.TokenType) bool {
 	for i, t := range seq {
-		next := ts.PeekTokenAt(i)
+		next := ts.PeekAt(i)
 		if next.Type != t {
 			return false
 		}
@@ -145,19 +145,19 @@ func (ts *TokenStream) TryConsume(target tokenizer.Token) (tokenizer.Token, bool
 	if ts.Assert(target) {
 		return ts.Emit(), true
 	}
-	return tokenizer.Token{}, false
+	return ts.PeekAt(0), false
 }
 
 func (ts *TokenStream) TryConsumeType(targetType tokenizer.TokenType) (tokenizer.Token, bool) {
 	if ts.AssertType(targetType) {
 		return ts.Emit(), true
 	}
-	return tokenizer.Token{}, false
+	return ts.PeekAt(0), false
 }
 
 func (ts *TokenStream) TryConsumeKW(kw keyword.KeywordKind) (tokenizer.Token, bool) {
 	if ts.AssertKW(kw) {
 		return ts.Emit(), true
 	}
-	return tokenizer.Token{}, false
+	return ts.PeekAt(0), false
 }

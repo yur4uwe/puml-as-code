@@ -8,16 +8,7 @@ import (
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/parser/dialect"
 	"yur4uwe/pac/pkg/stream"
-	"yur4uwe/pac/pkg/tokenizer"
 	"yur4uwe/pac/pkg/tokenizer/keyword"
-)
-
-type expectedNoteBodyState byte
-
-const (
-	expectSingleLine expectedNoteBodyState = iota
-	expectMultilineClosed
-	expectMultilineUnclosed
 )
 
 func TestParseNote(t *testing.T) {
@@ -31,7 +22,7 @@ func TestParseNote(t *testing.T) {
 			name:  "relative note left with colon",
 			input: "note left : some note text\n",
 			want: &ast.Note{
-				Kind:      ast.NoteTargeted,
+				Kind:      ast.NoteRelative,
 				Text:      "some note text",
 				Direction: ast.DirectionLeft,
 			},
@@ -40,7 +31,7 @@ func TestParseNote(t *testing.T) {
 			name:  "relative note right of target with colon",
 			input: "note right of MyClass : some note text\n",
 			want: &ast.Note{
-				Kind:      ast.NoteTargeted,
+				Kind:      ast.NoteRelative,
 				Text:      "some note text",
 				Direction: ast.DirectionRight,
 				Target:    identRefPtr("MyClass"),
@@ -50,7 +41,7 @@ func TestParseNote(t *testing.T) {
 			name:  "relative note top of target with package path and colon",
 			input: "note top of pkg.MyClass : some note text\n",
 			want: &ast.Note{
-				Kind:      ast.NoteTargeted,
+				Kind:      ast.NoteRelative,
 				Text:      "some note text",
 				Direction: ast.DirectionTop,
 				Target:    identRefPtr("MyClass", "pkg"),
@@ -60,7 +51,7 @@ func TestParseNote(t *testing.T) {
 			name:  "relative note top of target with color and colon",
 			input: "note top of MyClass #green : some note text\n",
 			want: &ast.Note{
-				Kind:      ast.NoteTargeted,
+				Kind:      ast.NoteRelative,
 				Text:      "some note text",
 				Direction: ast.DirectionTop,
 				Target:    identRefPtr("MyClass"),
@@ -71,7 +62,7 @@ func TestParseNote(t *testing.T) {
 			name:  "relative note left with multiline",
 			input: "note left\nsome note text\nend note\n",
 			want: &ast.Note{
-				Kind:      ast.NoteTargeted,
+				Kind:      ast.NoteRelative,
 				Text:      "some note text",
 				Direction: ast.DirectionLeft,
 			},
@@ -80,7 +71,7 @@ func TestParseNote(t *testing.T) {
 			name:  "relative note left of target multiline",
 			input: "note left of MyClass\nsome note text\nend note\n",
 			want: &ast.Note{
-				Kind:      ast.NoteTargeted,
+				Kind:      ast.NoteRelative,
 				Text:      "some note text",
 				Direction: ast.DirectionLeft,
 				Target:    identRefPtr("MyClass"),
@@ -90,7 +81,7 @@ func TestParseNote(t *testing.T) {
 			name:  "relative note right of target with color multiline",
 			input: "note right of MyClass #blue\nsome note text\nend note\n",
 			want: &ast.Note{
-				Kind:      ast.NoteTargeted,
+				Kind:      ast.NoteRelative,
 				Text:      "some note text",
 				Direction: ast.DirectionRight,
 				Target:    identRefPtr("MyClass"),
@@ -201,15 +192,12 @@ func TestParseNote(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{
-				stream:  stream.NewTokenStream(tc.input),
-				Dialect: dialect.NewGoDialect(),
-				ast:     &ast.Diagram{},
-			}
-			tok := p.stream.Emit()
+			p := NewParser(dialect.NewGoDialect())
+			p.stream = stream.NewTokenStream(tc.input)
+			tok := p.stream.PeekAt(0)
 			require.Equal(t, keyword.Note, keyword.Classify(tok.Literal), "First token must be 'note' for test input: %q", tc.input)
 
-			got, err := p.parseNote()
+			got, err := parseNote(p.stream, p.separator, &p.ast.Diagnostics)
 			require.NoError(t, err)
 			require.NotNil(t, got)
 			require.False(t, p.ast.HasErrors(), "expected no diagnostics for valid note definition")
@@ -233,7 +221,7 @@ func TestParseNote_Errors(t *testing.T) {
 			wantDiags: []expectedDiag{
 				{
 					Severity: ast.SeverityError,
-					Msg:      "Unexpected identifier after direction",
+					Msg:      "unexpected identifier after direction",
 				},
 			},
 		},
@@ -244,7 +232,7 @@ func TestParseNote_Errors(t *testing.T) {
 			wantDiags: []expectedDiag{
 				{
 					Severity: ast.SeverityError,
-					Msg:      "Expected identifier for target",
+					Msg:      "expected identifier for target",
 				},
 			},
 		},
@@ -255,7 +243,7 @@ func TestParseNote_Errors(t *testing.T) {
 			wantDiags: []expectedDiag{
 				{
 					Severity: ast.SeverityError,
-					Msg:      "Unexpected identifier for a note link target",
+					Msg:      "unexpected identifier for a note link target",
 				},
 			},
 		},
@@ -295,7 +283,7 @@ func TestParseNote_Errors(t *testing.T) {
 			wantDiags: []expectedDiag{
 				{
 					Severity: ast.SeverityError,
-					Msg:      "Expected identifier after alias keyword",
+					Msg:      "expected identifier after alias keyword",
 				},
 			},
 		},
@@ -306,7 +294,7 @@ func TestParseNote_Errors(t *testing.T) {
 			wantDiags: []expectedDiag{
 				{
 					Severity: ast.SeverityError,
-					Msg:      "Unexpected tokens after inline alias note",
+					Msg:      "unexpected tokens after inline alias note",
 				},
 			},
 		},
@@ -319,7 +307,7 @@ func TestParseNote_Errors(t *testing.T) {
 			wantDiags: []expectedDiag{
 				{
 					Severity: ast.SeverityError,
-					Msg:      "Expected identifier after alias keyword",
+					Msg:      "expected identifier after alias keyword",
 				},
 			},
 		},
@@ -330,11 +318,7 @@ func TestParseNote_Errors(t *testing.T) {
 			wantDiags: []expectedDiag{
 				{
 					Severity: ast.SeverityError,
-					Msg:      "Expected identifier after alias keyword",
-				},
-				{
-					Severity: ast.SeverityError,
-					Msg:      "unclosed note: expected end note",
+					Msg:      "expected identifier after alias keyword",
 				},
 			},
 		},
@@ -345,7 +329,7 @@ func TestParseNote_Errors(t *testing.T) {
 			wantDiags: []expectedDiag{
 				{
 					Severity: ast.SeverityError,
-					Msg:      "Expected newline after alias keyword",
+					Msg:      "expected newline after alias note declaration",
 				},
 			},
 		},
@@ -356,7 +340,7 @@ func TestParseNote_Errors(t *testing.T) {
 			wantDiags: []expectedDiag{
 				{
 					Severity: ast.SeverityError,
-					Msg:      "Expected newline after alias keyword",
+					Msg:      "expected newline after alias note declaration",
 				},
 			},
 		},
@@ -369,7 +353,7 @@ func TestParseNote_Errors(t *testing.T) {
 			wantDiags: []expectedDiag{
 				{
 					Severity: ast.SeverityError,
-					Msg:      "Unexpected identifier after 'note'",
+					Msg:      "unexpected identifier after 'note'",
 				},
 			},
 		},
@@ -380,7 +364,7 @@ func TestParseNote_Errors(t *testing.T) {
 			wantDiags: []expectedDiag{
 				{
 					Severity: ast.SeverityError,
-					Msg:      "Expected 'link' after 'note on'",
+					Msg:      "expected 'link' after 'note on'",
 				},
 			},
 		},
@@ -391,7 +375,7 @@ func TestParseNote_Errors(t *testing.T) {
 			wantDiags: []expectedDiag{
 				{
 					Severity: ast.SeverityError,
-					Msg:      "Expected 'link' after 'note on'",
+					Msg:      "expected 'link' after 'note on'",
 				},
 			},
 		},
@@ -402,11 +386,7 @@ func TestParseNote_Errors(t *testing.T) {
 			wantDiags: []expectedDiag{
 				{
 					Severity: ast.SeverityError,
-					Msg:      "Expected 'link' after 'note on'",
-				},
-				{
-					Severity: ast.SeverityError,
-					Msg:      "unclosed note: expected end note",
+					Msg:      "expected 'link' after 'note on'",
 				},
 			},
 		},
@@ -441,17 +421,13 @@ func TestParseNote_Errors(t *testing.T) {
 			wantDiags: []expectedDiag{
 				{
 					Severity: ast.SeverityError,
-					Msg:      "Expected ':' or newline after note definition",
+					Msg:      "expected ':' or newline after note definition",
 				},
 			},
 		},
 		{
 			name:  "parseNoteBody unclosed multiline block",
 			input: "note left\nsome unclosed text\n",
-			want: &ast.Note{
-				Kind:      ast.NoteTargeted,
-				Direction: ast.DirectionLeft,
-			},
 			wantDiags: []expectedDiag{
 				{
 					Severity: ast.SeverityError,
@@ -468,12 +444,12 @@ func TestParseNote_Errors(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			tok := p.stream.Emit()
+			tok := p.stream.PeekAt(0)
 			require.Equal(t, keyword.Note, keyword.Classify(tok.Literal))
 
-			got, err := p.parseNote()
+			got, err := parseNote(p.stream, p.separator, &p.ast.Diagnostics)
 			if tc.want == nil {
-				require.Error(t, err)
+				require.ErrorContains(t, err, tc.wantDiags[0].Msg)
 				require.Nil(t, got)
 				return
 			}
@@ -487,258 +463,57 @@ func TestParseNote_Errors(t *testing.T) {
 }
 
 func TestParseNote_Recovery(t *testing.T) {
-	tests := []struct {
-		name  string
-		input string
-		bs    expectedNoteBodyState
-		want  *ast.Note
-	}{
-		{
-			name:  "restore on invalid identifier after direction with colon",
-			input: "note left invalid : text\nclass NextClass",
-			bs:    expectSingleLine,
-			want: &ast.Note{
-				Kind:      ast.NoteTargeted,
-				Direction: ast.DirectionLeft,
-				Text:      "text",
-			},
-		},
-		{
-			name:  "restore on invalid identifier after direction with multiline block",
-			input: "note left invalid\nsome multiline text\nend note\nclass NextClass",
-			bs:    expectMultilineClosed,
-			want: &ast.Note{
-				Kind:      ast.NoteTargeted,
-				Direction: ast.DirectionLeft,
-				Text:      "some multiline text",
-			},
-		},
-		{
-			name:  "restore on missing target identifier after of with colon",
-			input: "note left of : text\nclass NextClass",
-			bs:    expectSingleLine,
-			want: &ast.Note{
-				Kind:      ast.NoteTargeted,
-				Direction: ast.DirectionLeft,
-				Text:      "text",
-			},
-		},
-		{
-			name:  "restore on missing target identifier after of with multiline block",
-			input: "note left of\nsome multiline text\nend note\nclass NextClass",
-			bs:    expectMultilineClosed,
-			want: &ast.Note{
-				Kind:      ast.NoteTargeted,
-				Direction: ast.DirectionLeft,
-				Text:      "some multiline text",
-			},
-		},
-		{
-			name:  "restore on unexpected identifier for link target with colon",
-			input: "note left on MyClass : text\nclass NextClass",
-			bs:    expectSingleLine,
-			want: &ast.Note{
-				Kind:      ast.NoteTargeted,
-				Direction: ast.DirectionLeft,
-				Text:      "text",
-			},
-		},
-		{
-			name:  "restore on unexpected identifier for link target with multiline block",
-			input: "note left on MyClass\nsome multiline text\nend note\nclass NextClass",
-			bs:    expectMultilineClosed,
-			want: &ast.Note{
-				Kind:      ast.NoteTargeted,
-				Direction: ast.DirectionLeft,
-				Text:      "some multiline text",
-			},
-		},
-		{
-			name:  "restore on invalid alias for inline note",
-			input: "note \"some text\" as 123\nclass NextClass",
-			bs:    expectSingleLine,
-			want: &ast.Note{
-				Kind: ast.NoteAlias,
-				Text: "some text",
-			},
-		},
-		{
-			name:  "restore on missing as keyword for inline note",
-			input: "note \"some text\" N1\nclass NextClass",
-			bs:    expectSingleLine,
-			want: &ast.Note{
-				Kind: ast.NoteAlias,
-				Text: "some text",
-			},
-		},
-		{
-			name:  "restore on extra tokens after inline alias note",
-			input: "note \"some text\" as N1 extra tokens\nclass NextClass",
-			bs:    expectSingleLine,
-			want: &ast.Note{
-				Kind:       ast.NoteAlias,
-				Text:       "some text",
-				Identifier: identRef("N1"),
-			},
-		},
-		{
-			name:  "restore on missing identifier for multiline alias note with block",
-			input: "note as 123\nsome note text\nend note\nclass NextClass",
-			bs:    expectMultilineClosed,
-			want: &ast.Note{
-				Kind: ast.NoteAlias,
-				Text: "some note text",
-			},
-		},
-		{
-			name:  "restore on unexpected tokens before newline for multiline alias note",
-			input: "note as N1 : invalid\nsome note text\nend note\nclass NextClass",
-			bs:    expectMultilineClosed,
-			want: &ast.Note{
-				Kind:       ast.NoteAlias,
-				Text:       "some note text",
-				Identifier: identRef("N1"),
-			},
-		},
-		{
-			name:  "restore on expected link after note on with colon",
-			input: "note on invalid : text\nclass NextClass",
-			bs:    expectSingleLine,
-			want: &ast.Note{
-				Text: "text",
-			},
-		},
-		{
-			name:  "restore on expected link after note on with multiline block",
-			input: "note on invalid\nsome multiline text\nend note\nclass NextClass",
-			bs:    expectMultilineClosed,
-			want: &ast.Note{
-				Text: "some multiline text",
-			},
-		},
-		{
-			name:  "restore on unexpected token in note definition",
-			input: "note 123 : text\nclass NextClass",
-			bs:    expectSingleLine,
-			want:  &ast.Note{},
-		},
-		{
-			name:  "restore on unexpected identifier after note without body",
-			input: "note class\nclass NextClass",
-			bs:    expectSingleLine,
-			want:  &ast.Note{},
-		},
-		{
-			name:  "restore on unclosed multiline note block",
-			input: "note left\nsome unclosed text\n",
-			bs:    expectMultilineUnclosed,
-			want: &ast.Note{
-				Kind:      ast.NoteTargeted,
-				Direction: ast.DirectionLeft,
-			},
-		},
+	for _, input := range []string{
+		"note left invalid : text\nclass NextClass",
+		"note left invalid\nsome multiline text\nend note\nclass NextClass",
+		"note left of : text\nclass NextClass",
+		"note left of\nsome multiline text\nend note\nclass NextClass",
+		"note left on MyClass : text\nclass NextClass",
+		"note left on MyClass\nsome multiline text\nend note\nclass NextClass",
+		"note \"some text\" as 123\nclass NextClass",
+		"note \"some text\" N1\nclass NextClass",
+		"note \"some text\" as N1 extra tokens\nclass NextClass",
+		"note as 123\nsome note text\nend note\nclass NextClass",
+		"note as N1 : invalid\nsome note text\nend note\nclass NextClass",
+		"note on invalid : text\nclass NextClass",
+		"note on invalid\nsome multiline text\nend note\nclass NextClass",
+		"note 123 : text\nclass NextClass",
+		"note class\nclass NextClass",
+	} {
+		t.Run(input, func(t *testing.T) {
+			p := NewParser(dialect.NewGoDialect())
+			diag, err := p.Parse("@startuml\n" + input + "\n@enduml")
+			require.Error(t, err)
+			require.IsType(t, &ast.BadStatement{}, diag.Statements[1])
+			next := diag.Statements[len(diag.Statements)-2]
+			require.IsType(t, &ast.Entity{}, next)
+			require.Equal(t, "NextClass", next.(*ast.Entity).Identifier.EntityName())
+		})
 	}
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{
-				stream:  stream.NewTokenStream(tc.input),
-				Dialect: dialect.NewGoDialect(),
-				ast:     &ast.Diagram{},
-			}
-			tok := p.stream.Emit()
-			require.Equal(t, keyword.Note, keyword.Classify(tok.Literal))
-
-			got, err := p.parseNote()
-			if err != nil {
-				require.Nil(t, got)
-				return
-			}
-			require.NotNil(t, got)
-			require.True(t, p.ast.HasErrors(), "expected parser to record diagnostics on bad syntax")
-
-			testutil.SemanticEqual(t, tc.want, got)
-
-			if tc.bs == expectMultilineUnclosed {
-				return
-			}
-
-			if tc.bs == expectSingleLine {
-				require.Equal(t, tokenizer.NEWLINE, p.stream.PeekTokenAt(0).Type, "expected next token to be NEWLINE after recovery")
-				p.stream.Emit() // consume newline
-			}
-
-			// Canary assertion: next token must parse cleanly as NextClass
-			nextTok := p.stream.Emit()
-			require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
-			nextEnt, err := p.parseEntity(nextTok)
-			require.NoError(t, err)
-			require.NotNil(t, nextEnt)
-			require.Equal(t, "NextClass", nextEnt.Identifier.EntityName())
-		})
+	for _, kind := range []string{"uml", "def"} {
+		p := NewParser(dialect.NewGoDialect())
+		input := "@start" + kind + "\nnote left ' comment\nsome text\nclass Foo\n@end" + kind
+		diag, err := p.Parse(input)
+		require.Error(t, err)
+		require.Len(t, diag.Diagnostics, 1)
+		require.ErrorIs(t, diag.Diagnostics[0], ast.ErrUnclosedBlock)
+		require.Len(t, diag.Statements, 3)
+		require.IsType(t, &ast.BadStatement{}, diag.Statements[1])
+		bad := diag.Statements[1].(*ast.BadStatement)
+		require.Len(t, bad.TrailingTrivia, 1)
+		require.Equal(t, "note left ' comment\nsome text\nclass Foo", input[bad.NodeSpan.Start.Offset:bad.NodeSpan.End.Offset])
+		require.IsType(t, &ast.DiagramBound{}, diag.Statements[2])
 	}
 }
 
 func TestParseNoteBody(t *testing.T) {
-	tests := []struct {
-		name      string
-		input     string
-		wantText  string
-		wantErr   string
-		wantDiags []expectedDiag
-	}{
-		{
-			name:     "single-line colon body",
-			input:    ": simple text note\n",
-			wantText: "simple text note",
-		},
-		{
-			name:     "multiline body with end note closer",
-			input:    "\nfirst line\nsecond line\nend note\n",
-			wantText: "first line\nsecond line",
-		},
-		{
-			name:  "unclosed multiline body",
-			input: "\nfirst line\nsecond line without closer\n",
-			wantDiags: []expectedDiag{
-				{
-					Severity: ast.SeverityError,
-					Msg:      "unclosed note: expected end note",
-				},
-			},
-		},
-		{
-			name:    "unexpected token at body start",
-			input:   "@unexpected\n",
-			wantErr: "Expected ':' or newline after note definition",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{
-				stream:  stream.NewTokenStream(tc.input),
-				Dialect: dialect.NewGoDialect(),
-				ast:     &ast.Diagram{},
-			}
-			note := &ast.Note{}
-			err := p.parseNoteBody(note)
-			if tc.wantErr != "" {
-				require.Error(t, err)
-				require.Contains(t, err.Error(), tc.wantErr)
-				return
-			}
-			require.NoError(t, err)
-
-			if len(tc.wantDiags) > 0 {
-				require.True(t, p.ast.HasErrors())
-				assertDiagsEqual(t, tc.wantDiags, p.ast.Diagnostics, note)
-			} else {
-				require.False(t, p.ast.HasErrors())
-				require.Equal(t, tc.wantText, note.Text)
-			}
-		})
-	}
+	body := "\r\n  first  \r\n}\r\n@enduml is text\r\n  ' comment\r\nlast\r\n"
+	ts := stream.NewTokenStream("note left\r\n" + body + "\r\n  endnote\r\nclass A")
+	note, err := parseNote(ts, ".", nil)
+	require.NoError(t, err)
+	require.Equal(t, body, note.Text)
+	require.Equal(t, "class", ts.PeekAt(0).Literal)
 }
 
 func TestNoteStyle_Span(t *testing.T) {
@@ -771,10 +546,8 @@ func TestNoteStyle_Span(t *testing.T) {
 				Dialect: dialect.NewGoDialect(),
 				ast:     &ast.Diagram{},
 			}
-			p.stream.Emit() // consume 'note'
-			noteStmt, err := p.parseNote()
+			note, err := parseNote(p.stream, p.separator, &p.ast.Diagnostics)
 			require.NoError(t, err)
-			note := noteStmt.(*ast.Note)
 			require.NotNil(t, note.Style)
 			gotSpan := tc.input[note.Style.Span.Start.Offset:note.Style.Span.End.Offset]
 			require.Equal(t, tc.wantSpan, gotSpan)

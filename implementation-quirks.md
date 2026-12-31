@@ -51,12 +51,32 @@ Other related quirks:
 - Caption cannot contain equal sign after a word as it will be considered as a key=value pair and parsed accordingly
 
 ## Skinparams quirks
+
 - Parser expects any capitalization form of the target, param, and stereotype, just like the spec
 - Though language spec disallows a space between param and stereotype, parser allows it
 - Parser allows line comments on the same line as a style definition, which are ignored by the spec
 
 ## Relationships Quirks
+
 - relationships too can reference overloaded methods by reusing target resolution logic
 
 ## Identifier quirks
+
 - For now, parser only supports [A-Za-z0-9_]+ identifiers, even though the plantuml allows almost any shape for it
+
+## Line continuation quirks
+
+PlantUML performs textual concatenation before tokenization. This parser
+supports continuation between tokens only, preserving token boundaries.
+
+```puml
+class Foo \
+    <<Stereo>>
+```
+
+The following does not produce a single `Foo` identifier, unlike PlantUML:
+
+```puml
+class Fo\
+o
+```

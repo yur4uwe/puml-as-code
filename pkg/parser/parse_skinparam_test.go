@@ -6,13 +6,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"yur4uwe/pac/internal/testutil"
 	"yur4uwe/pac/pkg/parser/ast"
+	"yur4uwe/pac/pkg/parser/dialect"
+	"yur4uwe/pac/pkg/stream"
 	"yur4uwe/pac/pkg/tokenizer"
 	"yur4uwe/pac/pkg/tokenizer/keyword"
 )
-
-// -----------------------------------------------------------------------------
-// Skinparam Single-Line Tests (Table-Driven)
-// -----------------------------------------------------------------------------
 
 func TestParseSkinparamSingleLine(t *testing.T) {
 	tests := []struct {
@@ -47,10 +45,10 @@ func TestParseSkinparamSingleLine(t *testing.T) {
 			wantValue: "false",
 		},
 		{
-			name:      "valueless skinparam",
-			input:     "skinparam handwritten\n",
-			wantName:  "handwritten",
-			wantValue: "",
+			name:      "empty string",
+			input:     "skinparam defaultFontName \"\"\n",
+			wantName:  "defaultFontName",
+			wantValue: "\"\"",
 		},
 		{
 			name:      "semicolon terminated setting",
@@ -103,8 +101,9 @@ func TestParseSkinparamSingleLine(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p, tok := newDirectParser(tc.input)
-			stmt, err := p.parseSkinparamRoot(tok)
+			var diagnostics ast.DiagnosticList
+			stmt, err := parseSkinparamRoot(stream.NewTokenStream(tc.input), &diagnostics)
+			require.Empty(t, diagnostics)
 			require.NoError(t, err)
 
 			setting, ok := stmt.(*ast.SkinparamSetting)
@@ -121,6 +120,16 @@ func TestParseSkinparamSingleLine(t *testing.T) {
 	}
 }
 
+func wantInvalidSkinparamTarget() *ast.BadStatement {
+	span := tokenizer.SourceSpan{Start: tokenizer.Pos{Line: 1, Col: 1}}
+	err := NewParserErrorAt(span, "expected valid skinparam target name")
+	return &ast.BadStatement{Diagnostic: &ast.Diagnostic{
+		Severity: ast.SeverityError,
+		Message:  err.Error(),
+		Err:      err,
+	}}
+}
+
 func TestParseSkinparam_Errors(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -133,7 +142,7 @@ func TestParseSkinparam_Errors(t *testing.T) {
 			name:        "missing target after skinparam",
 			input:       "skinparam\n",
 			bs:          expectNoBlock,
-			errContains: "Expected target or parameter after skinparam",
+			errContains: "expected valid skinparam target name",
 			want:        nil,
 		},
 		{
@@ -178,6 +187,7 @@ func TestParseSkinparam_Errors(t *testing.T) {
 				Keyword: "skinparam",
 				Name:    ast.Ident{Literal: "class"},
 				Statements: []ast.Statement{
+					wantInvalidSkinparamTarget(),
 					&ast.SkinparamSetting{
 						Name:  ast.Ident{Literal: "BackgroundColor"},
 						Value: "red",
@@ -210,8 +220,8 @@ func TestParseSkinparam_Errors(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p, tok := newDirectParser(tc.input)
-			stmt, err := p.parseSkinparamRoot(tok)
+			var diagnostics ast.DiagnosticList
+			stmt, err := parseSkinparamRoot(stream.NewTokenStream(tc.input), &diagnostics)
 			if tc.want == nil {
 				require.Error(t, err)
 				require.Nil(t, stmt)
@@ -220,9 +230,9 @@ func TestParseSkinparam_Errors(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.NotNil(t, stmt)
-			require.True(t, p.ast.HasErrors(), "expected parser to record diagnostics on bad syntax")
-			require.NotEmpty(t, p.ast.Diagnostics)
-			require.Contains(t, p.ast.Diagnostics[0].Message, tc.errContains)
+			require.NotEmpty(t, diagnostics)
+			require.Equal(t, ast.SeverityError, diagnostics[0].Severity)
+			require.Contains(t, diagnostics[0].Message, tc.errContains)
 
 			switch tc.bs {
 			case expectNoBlock:
@@ -239,9 +249,43 @@ func TestParseSkinparam_Errors(t *testing.T) {
 				assertBlockUnclosed(t, block)
 			}
 
+			diagnostics[0].Node = nil // Break the diagnostic back-reference before comparing.
 			testutil.SemanticEqual(t, tc.want, stmt)
 		})
 	}
+}
+
+func TestSkinparamMemberBoundaries(t *testing.T) {
+	input := `skinparam {
+ ' before
+ Color red; FontSize 12 ' after
+ Color green }
+ Color black;
+}`
+	var diagnostics ast.DiagnosticList
+	stmt, err := parseSkinparamRoot(stream.NewTokenStream(input), &diagnostics)
+	require.NoError(t, err)
+	require.Len(t, diagnostics, 2)
+
+	block := stmt.(*ast.SkinparamBlock)
+	assertBlockClosed(t, block)
+	require.Len(t, block.Statements, 3)
+	bad1 := block.Statements[0].(*ast.BadStatement)
+	require.Same(t, bad1, diagnostics[0].Node)
+	require.Equal(t, "FontSize", input[diagnostics[0].Span.Start.Offset:diagnostics[0].Span.End.Offset])
+	require.Equal(t, "Color red; FontSize 12", input[bad1.Span().Start.Offset:bad1.Span().End.Offset])
+	require.Len(t, bad1.LeadingTrivia, 1)
+	require.Equal(t, "' before", bad1.LeadingTrivia[0].Text)
+	require.Len(t, bad1.TrailingTrivia, 1)
+	require.Equal(t, "' after", bad1.TrailingTrivia[0].Text)
+
+	bad2 := block.Statements[1].(*ast.BadStatement)
+	require.Equal(t, "Color green }", input[bad2.Span().Start.Offset:bad2.Span().End.Offset])
+
+	setting := block.Statements[2].(*ast.SkinparamSetting)
+	require.Equal(t, "black", setting.Value)
+	require.Empty(t, setting.LeadingTrivia)
+	require.Empty(t, setting.TrailingTrivia)
 }
 
 func TestParseSkinparam_Recovery(t *testing.T) {
@@ -259,6 +303,7 @@ func TestParseSkinparam_Recovery(t *testing.T) {
 				Keyword: "skinparam",
 				Name:    ast.Ident{Literal: "class"},
 				Statements: []ast.Statement{
+					wantInvalidSkinparamTarget(),
 					&ast.SkinparamSetting{
 						Name:  ast.Ident{Literal: "BackgroundColor"},
 						Value: "PaleGreen",
@@ -285,27 +330,28 @@ func TestParseSkinparam_Recovery(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p, tok := newDirectParser(tc.input)
-			stmt, err := p.parseSkinparamRoot(tok)
+			ts := stream.NewTokenStream(tc.input)
+			var diagnostics ast.DiagnosticList
+			stmt, err := parseSkinparamRoot(ts, &diagnostics)
 			require.NoError(t, err)
 			require.NotNil(t, stmt)
-			require.True(t, p.ast.HasErrors())
+			require.NotEmpty(t, diagnostics)
+			require.Equal(t, ast.SeverityError, diagnostics[0].Severity)
 
 			block, ok := stmt.(*ast.SkinparamBlock)
 			require.True(t, ok)
 
+			diagnostics[0].Node = nil // Break the diagnostic back-reference before comparing.
 			testutil.SemanticEqual(t, tc.want, stmt)
 
 			if tc.bs == expectBlockUnclosed {
 				assertBlockUnclosed(t, block)
-				require.True(t, p.stream.AssertType(tokenizer.EOF), "expected stream to reach EOF on unclosed block")
+				require.True(t, ts.AssertType(tokenizer.EOF), "expected stream to reach EOF on unclosed block")
 			} else {
 				assertBlockClosed(t, block)
-				require.Equal(t, tokenizer.NEWLINE, p.stream.PeekTokenAt(0).Type, "expected next token to be NEWLINE after recovery")
-				p.stream.Emit()
-				nextTok := p.stream.Emit()
+				nextTok := ts.PeekAt(0)
 				require.Equal(t, keyword.Class, keyword.Classify(nextTok.Literal))
-				nextEnt, err := p.parseEntity(nextTok)
+				nextEnt, err := parseEntity(ts, ".", dialect.NewGoDialect(), &diagnostics)
 				require.NoError(t, err)
 				require.NotNil(t, nextEnt)
 				require.Equal(t, "NextClass", nextEnt.Identifier.EntityName())
@@ -318,10 +364,23 @@ func TestParseSkinparam_Recovery(t *testing.T) {
 // Skinparam Block Tests (Individual Specialized Tests)
 // -----------------------------------------------------------------------------
 
+func TestParseSkinparamEmptyBlocks(t *testing.T) {
+	for _, input := range []string{"skinparam {}", "skinparam class {}"} {
+		var diagnostics ast.DiagnosticList
+		stmt, err := parseSkinparamRoot(stream.NewTokenStream(input), &diagnostics)
+		require.NoError(t, err)
+		require.Empty(t, diagnostics)
+		block := stmt.(*ast.SkinparamBlock)
+		assertBlockClosed(t, block)
+		require.Empty(t, block.Statements)
+	}
+}
+
 func TestParseSkinparamAnonymousBlock(t *testing.T) {
 	input := "skinparam {\n BackgroundColor PaleGreen\n}\n"
-	p, tok := newDirectParser(input)
-	stmt, err := p.parseSkinparamRoot(tok)
+	var diagnostics ast.DiagnosticList
+	stmt, err := parseSkinparamRoot(stream.NewTokenStream(input), &diagnostics)
+	require.Empty(t, diagnostics)
 	require.NoError(t, err)
 
 	block, ok := stmt.(*ast.SkinparamBlock)
@@ -339,8 +398,9 @@ func TestParseSkinparamAnonymousBlock(t *testing.T) {
 
 func TestParseSkinparamBlockWithStereotype(t *testing.T) {
 	input := "skinparam class<<Special>> {\n BackgroundColor Gold\n}\n"
-	p, tok := newDirectParser(input)
-	stmt, err := p.parseSkinparamRoot(tok)
+	var diagnostics ast.DiagnosticList
+	stmt, err := parseSkinparamRoot(stream.NewTokenStream(input), &diagnostics)
+	require.Empty(t, diagnostics)
 	require.NoError(t, err)
 
 	block, ok := stmt.(*ast.SkinparamBlock)
@@ -360,58 +420,21 @@ func TestParseSkinparamBlockWithStereotype(t *testing.T) {
 	require.Equal(t, "Gold", entry.Value)
 }
 
-func TestParseSkinparamBlockWithComments(t *testing.T) {
-	input := `' leading comment
-skinparam class { ' opener comment
- ' entry leading comment
- BackgroundColor PaleGreen ' same line comment
- ArrowColor SeaGreen
-} ' after close
-`
-	p, tok := newDirectParser(input)
-	stmt := p.routeDiagramStatement(tok)
-
-	block, ok := stmt.(*ast.SkinparamBlock)
-	require.True(t, ok, "expected skinparam block but got %T", stmt)
-	assertBlockClosed(t, block)
-	require.Equal(t, "class", block.Name.Literal)
-	require.NotEmpty(t, block.GetLeadingTrivia())
-	require.Contains(t, block.GetLeadingTrivia()[0].Text, "leading comment")
-	require.Len(t, block.Statements, 2)
-
-	// Entry 1
-	e1, ok := block.Statements[0].(*ast.SkinparamSetting)
-	require.True(t, ok, "expected skinparam block but got %T", stmt)
-	require.Equal(t, "BackgroundColor", e1.Name.Literal)
-	require.Equal(t, "PaleGreen", e1.Value)
-	require.NotEmpty(t, e1.GetLeadingTrivia())
-	require.Contains(t, e1.GetLeadingTrivia()[0].Text, "entry leading comment")
-	require.NotEmpty(t, e1.GetTrailingTrivia())
-	require.Contains(t, e1.GetTrailingTrivia()[0].Text, "same line comment")
-
-	// Entry 2
-	e2, ok := block.Statements[1].(*ast.SkinparamSetting)
-	require.True(t, ok, "expected skinparam block but got %T", stmt)
-	require.Equal(t, "ArrowColor", e2.Name.Literal)
-	require.Equal(t, "SeaGreen", e2.Value)
-
-	// Closing comments
-	require.NotEmpty(t, block.GetTrailingTrivia())
-}
-
 func TestParseSkinparamNestedAndFlattening(t *testing.T) {
 	input := `skinparam class {
  BackgroundColor PaleGreen
- !include_once common.puml
- header {
+ !include_once common.puml;
+ ' before header
+ header { ' opener
      FontSize 12
      FontColor DarkGreen
- }
+ } ' closer
  ArrowColor SeaGreen
 }
 `
-	p, tok := newDirectParser(input)
-	stmt, err := p.parseSkinparamRoot(tok)
+	var diagnostics ast.DiagnosticList
+	stmt, err := parseSkinparamRoot(stream.NewTokenStream(input), &diagnostics)
+	require.Empty(t, diagnostics)
 	require.NoError(t, err)
 
 	block, ok := stmt.(*ast.SkinparamBlock)
@@ -426,8 +449,9 @@ func TestParseSkinparamNestedAndFlattening(t *testing.T) {
 	require.Equal(t, "BackgroundColor", s1.Name.Literal)
 
 	// Directive
-	_, ok = block.Statements[1].(*ast.IncludeDirective)
+	include, ok := block.Statements[1].(*ast.IncludeDirective)
 	require.True(t, ok, "expected skinparam block but got %T", stmt)
+	require.Equal(t, "common.puml", include.Path)
 
 	// Nested header block
 	nested, ok := block.Statements[2].(*ast.SkinparamBlock)
@@ -435,6 +459,12 @@ func TestParseSkinparamNestedAndFlattening(t *testing.T) {
 	assertBlockClosed(t, nested)
 	require.Equal(t, "header", nested.Name.Literal)
 	require.Len(t, nested.Statements, 2)
+	require.Equal(t, "header { ' opener\n     FontSize 12\n     FontColor DarkGreen\n }", input[nested.Span().Start.Offset:nested.Span().End.Offset])
+	require.Len(t, nested.LeadingTrivia, 1)
+	require.Equal(t, "' before header", nested.LeadingTrivia[0].Text)
+	require.Len(t, nested.TrailingTrivia, 2)
+	require.Equal(t, "' opener", nested.TrailingTrivia[0].Text)
+	require.Equal(t, "' closer", nested.TrailingTrivia[1].Text)
 
 	// ArrowColor
 	s4, ok := block.Statements[3].(*ast.SkinparamSetting)

@@ -6,34 +6,27 @@ import (
 	"github.com/stretchr/testify/require"
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/stream"
-	"yur4uwe/pac/pkg/tokenizer"
 )
 
-func newParserForTest(input string) *Parser {
-	return &Parser{
-		stream: stream.NewTokenStream(input),
-		ast:    &ast.Diagram{},
-	}
-}
-
 func TestTryReadModifier(t *testing.T) {
-	p := newParserForTest("{abstract} {static} class")
+	l := stream.NewTokenStream("{abstract} {static} class").EmitLine()
 
-	mod, err := p.tryReadModifier()
+	mod, err := tryReadModifier(&l)
 	require.NoError(t, err)
 	require.Equal(t, "abstract", mod)
 
-	mod, err = p.tryReadModifier()
+	mod, err = tryReadModifier(&l)
 	require.NoError(t, err)
 	require.Equal(t, "static", mod)
 
-	mod, err = p.tryReadModifier()
-	require.Error(t, err)
+	mod, err = tryReadModifier(&l)
+	require.ErrorIs(t, err, stream.ErrStartMarkerNotFound)
+	require.Equal(t, "class", l.Peek().Literal)
 	require.Equal(t, "", mod)
 }
 
 func TestTryParseStereotype(t *testing.T) {
-	p := newParserForTest("<<stereotype>> << foo bar >> <<(S, #FF7700) MyStereotype>> <<(S) My Short Stereotype>>")
+	l := stream.NewTokenStream("<<stereotype>> << foo bar >> <<(S, #FF7700) MyStereotype>> <<(S) My Short Stereotype>>").EmitLine()
 
 	for _, tc := range []struct {
 		name              string
@@ -62,7 +55,7 @@ func TestTryParseStereotype(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			stereo, _, err := p.tryParseStereotype()
+			stereo, err := tryParseStereotype(&l)
 			require.NoError(t, err)
 			require.Equal(t, tc.expectedValueStr, stereo.Value.Literal)
 			require.Equal(t, tc.expectedSpotRune, stereo.SpotRune)
@@ -76,33 +69,44 @@ func TestTryParseStereotype(t *testing.T) {
 }
 
 func TestTryReadGeneric(t *testing.T) {
-	p := newParserForTest("<T> <T, U>")
+	l := stream.NewTokenStream("<T> <T, U>").EmitLine()
 
-	gen, span, err := p.tryReadGeneric()
+	gen, err := tryReadGeneric(&l)
 	require.NoError(t, err)
 	require.Equal(t, "T", gen)
-	require.NotZero(t, span, "expected span to be non-zero")
 
-	gen, span, err = p.tryReadGeneric()
+	gen, err = tryReadGeneric(&l)
 	require.NoError(t, err)
 	require.Equal(t, "T, U", gen)
-	require.NotZero(t, span, "expected span to be non-zero")
+	require.True(t, l.AssertEnd())
 }
 
-func TestTryReadClassSeparator(t *testing.T) {
-	p := newParserForTest(".. separator ..\n== sep ==")
-
-	sep, err := p.tryReadClassSeparator()
-	require.NoError(t, err)
-	require.Equal(t, "separator", sep.Label)
-	require.Equal(t, '.', sep.Type)
-
-	p.stream.TryConsumeType(tokenizer.NEWLINE)
-
-	sep, err = p.tryReadClassSeparator()
-	require.NoError(t, err)
-	require.Equal(t, "sep", sep.Label)
-	require.Equal(t, '=', sep.Type)
+func TestTryInterpretClassSeparator(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		mark  rune
+		count int
+		label string
+	}{
+		{".. separator ..", '.', 4, "separator"},
+		{"== sep ==", '=', 4, "sep"},
+		{"__", '_', 2, ""},
+		{"--", '-', 2, ""},
+		{"---", '-', 3, ""},
+		{"----", '-', 4, ""},
+		{"-- Foo ---", '-', 4, "Foo -"},
+		{"--- Foo --", '-', 4, "- Foo"},
+		{"--- Public -- Methods ---", '-', 6, "Public -- Methods"},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			l := stream.NewTokenStream(tc.input).EmitLine()
+			sep := tryInterpretClassSeparator(l)
+			require.NotNil(t, sep)
+			require.Equal(t, tc.mark, sep.Type)
+			require.Equal(t, tc.count, sep.TypeCount)
+			require.Equal(t, tc.label, sep.Label)
+		})
+	}
 }
 
 func TestReadDiagramBounds(t *testing.T) {
@@ -210,8 +214,9 @@ func TestReadDiagramBounds(t *testing.T) {
 
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
-			p := newParserForTest(tc.input)
-			b, err := p.readStartBound()
+			ts := stream.NewTokenStream(tc.input)
+			l := ts.EmitLine()
+			b, err := readStartBound(&l)
 			if tc.expectError {
 				require.Error(t, err)
 				return
@@ -242,9 +247,8 @@ func TestReadDiagramBounds(t *testing.T) {
 				require.Equal(t, tc.expectedParams, b.Params)
 			}
 
-			p.stream.TryConsumeType(tokenizer.NEWLINE)
-			atTok := p.stream.Emit()
-			b, err = p.readEndBounds(atTok)
+			l = ts.EmitLine()
+			b, err = readEndBounds(&l)
 			require.NoError(t, err)
 			require.False(t, b.IsStart)
 			require.Equal(t, tc.expectedType, b.Type)
@@ -252,44 +256,29 @@ func TestReadDiagramBounds(t *testing.T) {
 	}
 }
 
-func TestParseLineStyle(t *testing.T) {
-	tests := []struct {
-		input string
-		want  ast.LineStyle
-	}{
-		{input: "plain", want: ast.LinePlain},
-		{input: "bold", want: ast.LineBold},
-		{input: "dashed", want: ast.LineDashed},
-		{input: "dotted", want: ast.LineDotted},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.input, func(t *testing.T) {
-			tok := tokenizer.Token{Type: tokenizer.IDENTIFIER, Literal: tt.input}
-			got, err := parseLineStyle(tok)
-			require.NoError(t, err)
-			require.Equal(t, tt.want, got)
+func TestUnclosedBounds(t *testing.T) {
+	for _, tc := range []struct{ input, message string }{
+		{"@startuml(id=example", "expected closing parenthesis in diagram bounds"},
+		{"@startuml(id=(nested)\n", "expected closing parenthesis in diagram bounds"},
+		{"@startuml{file", "unexpected EOF or newline"},
+		{"@startuml{file,caption", "unexpected EOF or newline"},
+		{"@startuml{file,key=value", "expected } at end of diagram bounds options"},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			l := stream.NewTokenStream(tc.input).EmitLine()
+			bound, err := readStartBound(&l)
+			require.EqualError(t, err, tc.message)
+			require.Nil(t, bound)
 		})
 	}
 }
 
-func TestParseLineStyle_Error(t *testing.T) {
-	tests := []struct {
-		name  string
-		input string
-	}{
-		{name: "unknown line style", input: "unknown"},
-		{name: "arbitrary string", input: "wavy"},
-		{name: "empty string", input: ""},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			tok := tokenizer.Token{Type: tokenizer.IDENTIFIER, Literal: tt.input}
-			_, err := parseLineStyle(tok)
-			require.Error(t, err)
-		})
-	}
+func TestStartBoundConsumesTrailingName(t *testing.T) {
+	l := stream.NewTokenStream("@startuml(id=example) First  diagram").EmitLine()
+	bound, err := readStartBound(&l)
+	require.NoError(t, err)
+	require.Equal(t, "First  diagram", bound.TrailingName)
+	require.True(t, l.AssertEnd())
 }
 
 func TestParseColorExpr(t *testing.T) {
@@ -343,9 +332,8 @@ func TestParseColorExpr(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := newParserForTest(tt.input)
-			firstTok := p.stream.Emit()
-			got, err := p.parseColorExpr(firstTok)
+			l := stream.NewTokenStream(tt.input).EmitLine()
+			got, err := parseColorExpr(&l)
 			require.NoError(t, err)
 			if tt.wantRef != "" {
 				ref, ok := got.(*ast.ColorRef)
@@ -392,9 +380,8 @@ func TestParseColorExpr_Error(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := newParserForTest(tt.input)
-			firstTok := p.stream.Emit()
-			got, err := p.parseColorExpr(firstTok)
+			l := stream.NewTokenStream(tt.input).EmitLine()
+			got, err := parseColorExpr(&l)
 			require.Error(t, err)
 			require.Nil(t, got)
 		})

@@ -359,24 +359,25 @@
           }
         }
       },
-      "TypeRHS": "association",
       "MultLHS": null,
       "MultRHS": null,
-      "ArrowSpan": {
-        "Start": {
-          "Line": 12,
-          "Col": 16,
-          "Offset": 142
+      "Arrow": {
+        "Span": {
+          "Start": {
+            "Line": 12,
+            "Col": 16,
+            "Offset": 142
+          },
+          "End": {
+            "Line": 12,
+            "Col": 19,
+            "Offset": 145
+          }
         },
-        "End": {
-          "Line": 12,
-          "Col": 19,
-          "Offset": 145
-        }
+        "Body": 45,
+        "BodyCount": 2,
+        "Right": 62
       },
-      "Body": 45,
-      "BodyCount": 2,
-      "RArrow": 62,
       "Label": "connects",
       "NodeSpan": {
         "Start": {
@@ -732,24 +733,25 @@
           }
         }
       },
-      "TypeRHS": "association",
       "MultLHS": null,
       "MultRHS": null,
-      "ArrowSpan": {
-        "Start": {
-          "Line": 24,
-          "Col": 20,
-          "Offset": 305
+      "Arrow": {
+        "Span": {
+          "Start": {
+            "Line": 24,
+            "Col": 20,
+            "Offset": 305
+          },
+          "End": {
+            "Line": 24,
+            "Col": 23,
+            "Offset": 308
+          }
         },
-        "End": {
-          "Line": 24,
-          "Col": 23,
-          "Offset": 308
-        }
+        "Body": 45,
+        "BodyCount": 2,
+        "Right": 62
       },
-      "Body": 45,
-      "BodyCount": 2,
-      "RArrow": 62,
       "Label": "authenticates",
       "NodeSpan": {
         "Start": {

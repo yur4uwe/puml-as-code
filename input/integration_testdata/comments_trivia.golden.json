@@ -16,7 +16,24 @@
           "Col": 24,
           "Offset": 24
         }
-      }
+      },
+      "TrailingTrivia": [
+        {
+          "Text": "' Trailing comment for diagram start",
+          "Span": {
+            "Start": {
+              "Line": 0,
+              "Col": 25,
+              "Offset": 25
+            },
+            "End": {
+              "Line": 0,
+              "Col": 61,
+              "Offset": 61
+            }
+          }
+        }
+      ]
     },
     {
       "Key": "separator",
@@ -34,21 +51,6 @@
         }
       },
       "LeadingTrivia": [
-        {
-          "Text": "' Trailing comment for diagram start",
-          "Span": {
-            "Start": {
-              "Line": 0,
-              "Col": 25,
-              "Offset": 25
-            },
-            "End": {
-              "Line": 0,
-              "Col": 61,
-              "Offset": 61
-            }
-          }
-        },
         {
           "Text": "' This is a single line comment attached as leading to 'set'",
           "Span": {
@@ -490,24 +492,25 @@
           }
         }
       },
-      "TypeRHS": "association",
       "MultLHS": null,
       "MultRHS": null,
-      "ArrowSpan": {
-        "Start": {
-          "Line": 22,
-          "Col": 5,
-          "Offset": 858
+      "Arrow": {
+        "Span": {
+          "Start": {
+            "Line": 22,
+            "Col": 5,
+            "Offset": 858
+          },
+          "End": {
+            "Line": 22,
+            "Col": 7,
+            "Offset": 860
+          }
         },
-        "End": {
-          "Line": 22,
-          "Col": 7,
-          "Offset": 860
-        }
+        "Body": 45,
+        "BodyCount": 1,
+        "Right": 62
       },
-      "Body": 45,
-      "BodyCount": 1,
-      "RArrow": 62,
       "Label": "invokes",
       "NodeSpan": {
         "Start": {

@@ -4,48 +4,53 @@ import (
 	"strings"
 
 	"yur4uwe/pac/pkg/parser/ast"
+	"yur4uwe/pac/pkg/stream"
 	"yur4uwe/pac/pkg/tokenizer"
 )
 
-func (p *Parser) parseDirective(tok1 tokenizer.Token) (ast.Statement, error) {
-	directiveNameTok, ok := p.stream.TryConsumeType(tokenizer.IDENTIFIER)
-	if !ok {
-		return nil, NewParserError(p.stream.PeekTokenAt(0), "Expected directive name")
+func parseDirective(l *stream.Line) (ast.Statement, error) {
+	exclTok, _ := l.TryConsumeType(tokenizer.EXCLAMATION)
+	dirNameTok := l.Peek()
+	if dirNameTok.Type != tokenizer.IDENTIFIER {
+		return nil, NewParserError(dirNameTok, "Expected directive name")
+	}
+	if !areAdjacent(exclTok, dirNameTok) {
+		return nil, NewParserError(dirNameTok, "Expected directive name right after !")
 	}
 
-	if directiveNameTok.Span.Start.Offset != tok1.Span.Start.Offset+1 {
-		return nil, NewParserError(directiveNameTok, "Expected directive name right after !")
+	if strings.HasPrefix(dirNameTok.Literal, "include") {
+		dir, err := parseIncludeDirective(l)
+		if err != nil {
+			return nil, err
+		}
+		return dir, nil
 	}
 
-	if strings.HasPrefix(directiveNameTok.Literal, "include") {
-		return p.parseIncludeDirective(directiveNameTok)
-	}
-	return p.parseUnhandledDirective(tok1, directiveNameTok)
+	return nil, NewParserError(dirNameTok, "directives other than '!include' are unsupported at the moment")
 }
 
-func (p *Parser) parseIncludeDirective(tok tokenizer.Token) (*ast.IncludeDirective, error) {
+func parseIncludeDirective(l *stream.Line) (*ast.IncludeDirective, error) {
+	nameTok := l.Emit()
 	var kind ast.IncludeKind
-	switch tok.Literal {
+	switch nameTok.Literal {
 	case "include_many":
 		kind = ast.IncludeMany
 	case "include_once", "include":
 		kind = ast.IncludeOnce
 	default:
-		return nil, NewParserError(tok, "Unknown include directive")
+		return nil, NewParserError(nameTok, "Unknown include directive")
 	}
 
 	dir := &ast.IncludeDirective{
 		Kind: kind,
 	}
 
-	filePathToks := p.stream.ConsumeUntilType(tokenizer.NEWLINE, tokenizer.EXCLAMATION)
-	dir.Path = p.stream.SliceInputEnclosingTokens(filePathToks...)
-	if p.stream.AssertType(tokenizer.EXCLAMATION) {
-		p.stream.Emit() // consume '!'
-		// Id or order must be a single token
-		if !p.stream.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF) {
-			lastDirTok := p.stream.Emit()
-			dir.Tag = lastDirTok.Literal
+	filePathToks := l.ConsumeUntilType(tokenizer.EXCLAMATION)
+	dir.Path = l.SliceInputEnclosingTokens(filePathToks...)
+	if _, ok := l.TryConsumeType(tokenizer.EXCLAMATION); ok && !l.AssertEnd() {
+		dir.Tag = l.Emit().Literal
+		if !l.AssertEnd() {
+			return nil, NewParserError(l.Peek(), "Unexpected tokens after include tag")
 		}
 	}
 

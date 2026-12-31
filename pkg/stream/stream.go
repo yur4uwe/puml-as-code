@@ -9,26 +9,27 @@ import (
 const maxConsecutiveEOF = 25
 
 type TokenStream struct {
-	source              string
-	lexer               *tokenizer.Lexer
-	collectedTrivia     []tokenizer.Token
-	buffer              []tokenizer.Token
-	bufferHead          int
-	sinks               []TokenSink
-	PackageSeparator    string
-	lastNonNewlineToken tokenizer.Token
-	eofEmitCount        int
+	source          string
+	lexer           *tokenizer.Lexer
+	collectedTrivia []tokenizer.Token
+	buffer          []tokenizer.Token
+	bufferHead      int
+	sinks           []TokenSink
+	eofEmitCount    int
+
+	lastNonNewlineTokenEnd tokenizer.Pos
 }
 
 func NewTokenStream(input string) *TokenStream {
 	return &TokenStream{
-		source:           input,
-		lexer:            tokenizer.NewLexer(input),
-		PackageSeparator: ".",
-		sinks:            make([]TokenSink, 0, 2),
+		source: input,
+		lexer:  tokenizer.NewLexer(input),
+		sinks:  make([]TokenSink, 0, 2),
 	}
 }
 
+// DumpCollectedTrivia returns and clears comments collected by Emit and
+// EmitCommentToks since the last drain. It does not advance the token cursor.
 func (ts *TokenStream) DumpCollectedTrivia() []tokenizer.Token {
 	defer func() {
 		ts.collectedTrivia = nil
@@ -70,7 +71,7 @@ func (ts *TokenStream) ReadTokensBetween(start, end []tokenizer.TokenType, stopT
 		return nil, tokenizer.SourceSpan{}, ErrStartMarkerNotFound
 	}
 
-	startTok := ts.PeekTokenAt(0)
+	startTok := ts.PeekAt(0)
 	// 2. Consume start markers
 	for range start {
 		ts.Emit()
@@ -104,6 +105,6 @@ func (ts *TokenStream) ReadTokensBetween(start, end []tokenizer.TokenType, stopT
 	return collected, span, nil
 }
 
-func (ts *TokenStream) LastSemanticToken() tokenizer.Token {
-	return ts.lastNonNewlineToken
+func (ts *TokenStream) LastSemanticTokenEnd() tokenizer.Pos {
+	return ts.lastNonNewlineTokenEnd
 }

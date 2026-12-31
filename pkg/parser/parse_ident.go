@@ -1,12 +1,13 @@
 package parser
 
 import (
+	"fmt"
+
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/tokenizer"
-	"yur4uwe/pac/pkg/tokenizer/keyword"
 )
 
-func isAdjacent(prev, curr tokenizer.Token) bool {
+func areAdjacent(prev, curr tokenizer.Token) bool {
 	return prev.Span.End.Offset == curr.Span.Start.Offset
 }
 
@@ -23,118 +24,85 @@ func isRelStartArrow(tok tokenizer.Token) bool {
 	}
 }
 
-func (p *Parser) disambiguateIdent(identTok tokenizer.Token) (ast.Statement, error) {
-	prevTok := identTok
-	offst := 0
-	isQualified := false
-
+// disambiguateIdent looks at stream to decide which statement is currently pending and dispatches accordingly
+func disambiguateIdent(feed lineFeedWithTrivia, ctx parsingContext) (ast.Statement, error) {
+	l := feed.PeekLine()
+	prev := l.Peek()
+	offset := 1
+	var directions []tokenizer.Token
 	for {
-		nextTok := p.stream.PeekTokenAt(offst)
-		if !isAdjacent(prevTok, nextTok) {
+		n := matchQualifiedPartAt(&l, ctx.separator, prev, offset)
+		if n == 0 {
 			break
 		}
-
-		// peek at composite names
-		count, ok := p.stream.MatchPackageSeparatorAt(offst)
-		if !ok {
-			break
+		offset += n
+		prev = l.PeekAt(offset - 1)
+		switch prev.Literal {
+		case "left", "right", "up", "down":
+			directions = append(directions, prev)
 		}
-
-		sepEndTok := p.stream.PeekTokenAt(offst + count - 1)
-		followingIdent := p.stream.PeekTokenAt(offst + count)
-		// if isRelStartArrow(sepEndTok) we can have -left-> arrow (or -left[...]->)
-		// we must anticipate this case
-		if followingIdent.Type != tokenizer.IDENTIFIER || !isAdjacent(sepEndTok, followingIdent) {
-			break
-		} else if followingIdent.Type == tokenizer.IDENTIFIER {
-			// warn on -left-, -right-, -up-, -down-
-			// probably needs a better heuristic
-			word := followingIdent.Literal
-			switch word {
-			case "left", "right", "up", "down":
-				p.recordWarningf(followingIdent, nil, "%q has no effect on relationship", word)
+	}
+	next := l.PeekAt(offset)
+	if next.Type == tokenizer.COLON && l.PeekAt(offset+1).Type != tokenizer.COLON {
+		im := parseInlineMember(feed.EmitLine(), ctx.separator, ctx.dialect, ctx.diagnostics)
+		if im.Member != nil {
+			im.Member.SetMetadata(im.Member.Span(), dumpTrivia(feed), nil)
+		}
+		return im, nil
+	}
+	// A qualified target without a single colon commits to relationship syntax.
+	for _, dir := range directions {
+		err := fmt.Errorf("%q has no effect on relationship", dir.Literal)
+		ctx.diagnostics.RecordMessage(ast.SeverityInfo, err, dir.Span, nil)
+	}
+	if offset == 1 {
+		switch next.Type {
+		case tokenizer.LANGLE:
+			if l.PeekAt(2).Type == tokenizer.LANGLE {
+				return nil, nil // hide <<stereotype>>
+			}
+		case tokenizer.DOT:
+			if l.PeekAt(2).Type == tokenizer.NUMBER {
+				return nil, nil // scale .5
 			}
 		}
-
-		isQualified = true
-		offst += count + 1
-		prevTok = followingIdent
 	}
-
-	nextTok := p.stream.PeekTokenAt(offst)
-
-	// right after non-adjecent ident check for uniquely relationship
-	// identifying tokens
-	if isRelStartArrow(nextTok) {
-		return p.parseRelationship(identTok)
-	}
-
-	if isQualified {
-		switch nextTok.Type {
-		case tokenizer.STRING:
-			// it is a relationship multiplicity
-			return p.parseRelationship(identTok)
-		case tokenizer.COLON:
-			// either a relationship like: A::field --> B
-			// or an inline member like: A : field
-			if p.stream.PeekTokenAt(offst+1).Type == tokenizer.COLON {
-				return p.parseRelationship(identTok)
-			}
-			return p.parseInlineMember(identTok)
+	switch {
+	case isRelStartArrow(next), next.Type == tokenizer.COLON:
+		// The arrow or member reference commits to a relationship.
+	case offset > 1:
+		if next.Type != tokenizer.STRING {
+			feed.EmitLine()
+			return nil, NewParserError(next, "expected relationship arrow or ':' after qualified target")
 		}
-
-		return nil, NewParserError(nextTok, "expected relationship arrow or ':' after qualified target")
-	}
-
-	switch nextTok.Type {
-	case tokenizer.LBRACE:
-		if keyword.Classify(identTok.Literal) == keyword.Skinparam {
-			return p.parseSkinparamRoot(identTok)
-		}
-		// delegate to keyword resolution
-		return nil, nil
-	case tokenizer.STRING:
-		followingTok := p.stream.PeekTokenAt(offst + 1)
-		if followingTok.Type == tokenizer.IDENTIFIER {
-			// We should have a container or an entity
-			if followingTok.Literal == "o" || followingTok.Literal == "x" {
-				return p.parseRelationship(identTok)
-			}
-			// delegate to keyword resolution
-			return nil, nil
-		} else if followingTok.Type == tokenizer.LANGLE {
-			// handle class "name" <t> vs User "1" --> "*" Order
-			followingTok = p.stream.PeekTokenAt(offst + 2)
-			switch followingTok.Type {
+	case next.Type == tokenizer.STRING:
+		// Distinguish multiplicity from a quoted declaration with generics,
+		// a stereotype or a color.
+		after := l.PeekAt(offset + 1)
+		switch after.Type {
+		case tokenizer.LANGLE:
+			tok := l.PeekAt(offset + 2)
+			switch tok.Type {
 			case tokenizer.PIPE, tokenizer.DOT, tokenizer.DASH:
-				return p.parseRelationship(identTok)
-			case tokenizer.LANGLE:
-				// stereotype
-				return nil, nil
-			case tokenizer.IDENTIFIER:
-				// generic
+			case tokenizer.LANGLE, tokenizer.IDENTIFIER:
 				return nil, nil
 			default:
-				return nil, NewParserError(followingTok, "must be either relationship continuation or generic identifier")
+				feed.EmitLine()
+				return nil, NewParserError(tok, "must be either relationship continuation or generic identifier")
 			}
-		} else if followingTok.Type == tokenizer.HASH {
-			afterHash := p.stream.PeekTokenAt(offst + 2)
-			if afterHash.Type == tokenizer.DASH || afterHash.Type == tokenizer.DOT {
-				return p.parseRelationship(identTok)
+		case tokenizer.HASH:
+			tok := l.PeekAt(offset + 2)
+			if tok.Type != tokenizer.DASH && tok.Type != tokenizer.DOT {
+				return nil, nil
 			}
-			return nil, nil // entity with color e.g. class "Foo" #red
-		} else if isRelStartArrow(followingTok) {
-			return p.parseRelationship(identTok)
-		} else {
-			return nil, nil
+		default:
+			if !isRelStartArrow(after) {
+				return nil, nil
+			}
 		}
-	case tokenizer.COLON:
-		if p.stream.PeekTokenAt(offst+1).Type == tokenizer.COLON {
-			return p.parseRelationship(identTok)
-		}
-		return p.parseInlineMember(identTok)
 	default:
-		// return error here
 		return nil, nil
 	}
+	l = feed.EmitLine()
+	return parseRelationship(&l, ctx.separator, ctx.diagnostics)
 }

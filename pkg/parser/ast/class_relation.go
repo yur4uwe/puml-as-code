@@ -22,25 +22,22 @@ const (
 	RelationRealization              // <|..
 )
 
-type Relationship struct {
-	LHS       TargetRef
-	RHS       TargetRef
+type Arrow struct {
+	Span      tokenizer.SourceSpan
+	Style     *ArrowStyle   `json:",omitempty"`
 	Direction DirectionKind `json:",omitempty"`
+	Body      rune          // '-', '.'
+	BodyCount int
+	// Both triangle heads (<| and |>) are represented by '|'.
+	Left, Right rune `json:",omitempty"`
+}
 
-	TypeLHS RelationType `json:",omitempty"`
-	TypeRHS RelationType `json:",omitempty"`
+type Relationship struct {
+	LHS     TargetRef
+	RHS     TargetRef
 	MultLHS Cardinality
 	MultRHS Cardinality
-
-	// Arrow itself
-	ArrowSpan      tokenizer.SourceSpan
-	ArrowStyle     *ArrowStyle `json:",omitempty"`
-	Body           rune        // '-', '.'
-	BodyCount      int
-	LArrow, RArrow rune `json:",omitempty"`
-	// Special case for left/righ arrow rune of relationship:
-	// if the arrow is like '--|>', the '|' is used to distinguish it from '-->'
-	// which would have end = '>'
+	Arrow   Arrow
 
 	Style *RelationshipStyle `json:",omitempty"`
 

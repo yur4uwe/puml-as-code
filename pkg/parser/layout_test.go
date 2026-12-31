@@ -7,18 +7,44 @@ import (
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/parser/dialect"
 	"yur4uwe/pac/pkg/stream"
-	"yur4uwe/pac/pkg/tokenizer/keyword"
 
 	"github.com/stretchr/testify/require"
 )
 
-func parseLayout(p *Parser) (*ast.TextBlock, error) {
-	tok := p.stream.Emit()
-	if keyword.Classify(tok.Literal) == keyword.Direction {
-		actualKwTok := p.stream.Emit()
-		return p.parseLayoutStatement(actualKwTok, &tok)
+func TestLayoutBody(t *testing.T) {
+	body := "\r\n  first  \r\n\t\r\n}\r\n@enduml is text\r\n  ' comment\r\nlast\r\n"
+	ts := stream.NewTokenStream("title\r\n" + body + "\r\n  end title\r\nclass A")
+	block, err := parseLayoutStatement(ts)
+	require.NoError(t, err)
+	require.Equal(t, body, block.Text)
+	require.Equal(t, "class", ts.PeekAt(0).Literal)
+
+	ts = stream.NewTokenStream("legend top\n  endlegend")
+	block, err = parseLayoutStatement(ts)
+	require.NoError(t, err)
+	require.Empty(t, block.Text)
+}
+
+func TestLayoutBoundary(t *testing.T) {
+	for _, marker := range []string{"@enduml", "@enddef"} {
+		ts := stream.NewTokenStream("legend\n  text\n  " + marker + "\n@startuml\n")
+		_, err := parseLayoutStatement(ts)
+		require.ErrorIs(t, err, ast.ErrUnclosedBlock)
+		require.ErrorContains(t, err, "expected end legend before "+marker)
+		line := ts.PeekLine()
+		require.False(t, line.IsEOF())
+		require.Equal(t, marker+"\n", line.Raw)
 	}
-	return p.parseLayoutStatement(tok, nil)
+}
+
+func TestLayoutUnclosedPackage(t *testing.T) {
+	p := NewParser(dialect.NewGoDialect())
+	diag, err := p.Parse("@startuml\npackage P {\nlegend\ntext\n}\n@enduml\n")
+	require.Error(t, err)
+	require.Len(t, diag.Diagnostics, 2)
+	require.Contains(t, diag.Diagnostics[0].Message, "unclosed legend")
+	require.Contains(t, diag.Diagnostics[1].Message, "unclosed package")
+	require.IsType(t, &ast.DiagramBound{}, diag.Statements[len(diag.Statements)-1])
 }
 
 func TestParseLayoutDirectives(t *testing.T) {
@@ -60,8 +86,7 @@ func TestParseLayoutDirectives(t *testing.T) {
 
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
-				p := newParser(tc.input)
-				tb, err := parseLayout(p)
+				tb, err := parseLayoutStatement(stream.NewTokenStream(tc.input))
 				require.NoError(t, err)
 				require.NotNil(t, tb)
 				require.Equal(t, tc.expected.Kind, tb.Kind)
@@ -102,8 +127,7 @@ func TestParseLayoutDirectives(t *testing.T) {
 
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
-				p := newParser(tc.input)
-				tb, err := parseLayout(p)
+				tb, err := parseLayoutStatement(stream.NewTokenStream(tc.input))
 				require.NoError(t, err)
 				require.NotNil(t, tb)
 				require.Equal(t, tc.expected.Kind, tb.Kind)
@@ -149,8 +173,7 @@ func TestParseLayoutDirectives(t *testing.T) {
 
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
-				p := newParser(tc.input)
-				tb, err := parseLayout(p)
+				tb, err := parseLayoutStatement(stream.NewTokenStream(tc.input))
 				require.NoError(t, err)
 				require.NoError(t, err)
 				require.NotNil(t, tb)
@@ -202,8 +225,7 @@ func TestParseLayoutDirectives(t *testing.T) {
 
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
-				p := newParser(tc.input)
-				tb, err := parseLayout(p)
+				tb, err := parseLayoutStatement(stream.NewTokenStream(tc.input))
 				require.NoError(t, err)
 				require.NoError(t, err)
 				require.NotNil(t, tb)
@@ -215,47 +237,44 @@ func TestParseLayoutDirectives(t *testing.T) {
 		}
 	})
 
-	t.Run("caption single line", func(t *testing.T) {
-		input := "caption Figure 1: Architecture Overview\n"
-		p := newParser(input)
-		tok := p.stream.Emit()
-		stmt, err := p.parseUnhandled(tok)
-		require.NoError(t, err)
+	t.Run("caption single line and block", func(t *testing.T) {
+		t.Run("single line caption", func(t *testing.T) {
+			input := "caption My Great Diagram\n"
+			tb, err := parseLayoutStatement(stream.NewTokenStream(input))
+			require.NoError(t, err)
+			require.NotNil(t, tb)
+			require.Equal(t, ast.BlockCaption, tb.Kind)
+			require.Equal(t, "My Great Diagram", tb.Text)
+		})
 
-		uh, ok := stmt.(*ast.UnhandledStatement)
-		require.True(t, ok)
-		require.Equal(t, "caption Figure 1: Architecture Overview", uh.Raw)
+		t.Run("block caption", func(t *testing.T) {
+			input := "caption\n  Line 1\n  Line 2\nend caption\n"
+			tb, err := parseLayoutStatement(stream.NewTokenStream(input))
+			require.NoError(t, err)
+			require.NotNil(t, tb)
+			require.Equal(t, ast.BlockCaption, tb.Kind)
+			require.Equal(t, "  Line 1\n  Line 2", tb.Text)
+		})
 	})
 
 	t.Run("title single line and block", func(t *testing.T) {
 		t.Run("single line title", func(t *testing.T) {
 			input := "title My Great Diagram\n"
 			p := newParser(input)
-			tb, err := parseLayout(p)
+			stmt, err := p.parseDiagramStatement()
 			require.NoError(t, err)
-			require.NotNil(t, tb)
+			tb := stmt.(*ast.TextBlock)
 			require.Equal(t, "My Great Diagram", p.ast.Title)
 			require.Equal(t, ast.BlockTitle, tb.Kind)
 			require.Equal(t, "My Great Diagram", tb.Text)
 		})
 
-		t.Run("title rejects alignment", func(t *testing.T) {
-			input := "center title Centered Title\n"
-			p := newParser(input)
-			prefixTok := p.stream.Emit()
-			kwTok := p.stream.Emit()
-			tb, err := p.parseLayoutStatement(kwTok, &prefixTok)
-			require.Nil(t, tb)
-			require.Error(t, err)
-			require.Contains(t, err.Error(), "Title alignment not supported")
-		})
-
 		t.Run("block title", func(t *testing.T) {
 			input := "title\n  Line 1\n  Line 2\nend title\n"
 			p := newParser(input)
-			tb, err := parseLayout(p)
+			stmt, err := p.parseDiagramStatement()
 			require.NoError(t, err)
-			require.NotNil(t, tb)
+			tb := stmt.(*ast.TextBlock)
 			require.Equal(t, "  Line 1\n  Line 2", p.ast.Title)
 			require.Equal(t, ast.BlockTitle, tb.Kind)
 			require.Equal(t, "  Line 1\n  Line 2", tb.Text)
@@ -282,9 +301,7 @@ func TestParseLayoutDirectives(t *testing.T) {
   class Foo
 }
 `
-		p := newParser(input)
-		tok := p.stream.Emit()
-		cont, err := p.parseContainer(tok)
+		cont, err := parseContainer(stream.NewTokenStream(input), parsingContext{dialect: dialect.NewGoDialect()})
 		require.NoError(t, err)
 		require.NotNil(t, cont)
 		require.Len(t, cont.Statements, 2)
@@ -311,16 +328,22 @@ func TestParseLayoutDirectives_Errors(t *testing.T) {
 			name:         "title rejects prefix alignment",
 			input:        "center title My Title\n",
 			expectedKind: ast.BlockTitle,
-			errContains:  "Title alignment not supported",
+			errContains:  "alignment are not supported",
 		},
 		{
-			name:         "vertical alignment not supported for header",
+			name:         "caption rejects prefix alignment",
+			input:        "center caption My Caption\n",
+			expectedKind: ast.BlockCaption,
+			errContains:  "alignment are not supported",
+		},
+		{
+			name:         "vertical alignment are not supported for header",
 			input:        "top header My Header\n",
 			expectedKind: ast.BlockHeader,
 			errContains:  "Vertical alignment only supported for legend",
 		},
 		{
-			name:         "vertical alignment not supported for footer",
+			name:         "vertical alignment are not supported for footer",
 			input:        "bottom footer My Footer\n",
 			expectedKind: ast.BlockFooter,
 			errContains:  "Vertical alignment only supported for legend",
@@ -373,26 +396,17 @@ func TestParseLayoutDirectives_Errors(t *testing.T) {
 			expectedKind: ast.BlockTitle,
 			errContains:  "unclosed title: expected end title",
 		},
+		{
+			name:         "unclosed multi-line caption block",
+			input:        "caption\n  line 1\n",
+			expectedKind: ast.BlockCaption,
+			errContains:  "unclosed caption: expected end caption",
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p := Parser{
-				stream:  stream.NewTokenStream(tc.input),
-				Dialect: dialect.NewGoDialect(),
-				ast:     &ast.Diagram{},
-			}
-			var (
-				tb  *ast.TextBlock
-				err error
-			)
-			tok := p.stream.Emit()
-			if keyword.Classify(tok.Literal) == keyword.Direction {
-				actualKwTok := p.stream.Emit()
-				tb, err = p.parseLayoutStatement(actualKwTok, &tok)
-			} else {
-				tb, err = p.parseLayoutStatement(tok, nil)
-			}
+			tb, err := parseLayoutStatement(stream.NewTokenStream(tc.input))
 			require.Nil(t, tb)
 			require.Error(t, err)
 			require.Contains(t, err.Error(), tc.errContains)
@@ -408,19 +422,14 @@ func TestParseLayoutDirectives_Recovery(t *testing.T) {
 }
 `
 
-		p := Parser{
-			stream:  stream.NewTokenStream(input),
-			Dialect: dialect.NewGoDialect(),
-			ast:     &ast.Diagram{},
-		}
-		tok := p.stream.Emit()
-		cont, err := p.parseContainer(tok)
+		var diagnostics ast.DiagnosticList
+		ctx := parsingContext{dialect: dialect.NewGoDialect(), diagnostics: &diagnostics}
+		cont, err := parseContainer(stream.NewTokenStream(input), ctx)
 		require.NoError(t, err)
 
 		require.NotNil(t, cont)
-		require.True(t, p.ast.HasErrors())
-		require.Len(t, p.ast.Diagnostics, 1)
-		require.Contains(t, p.ast.Diagnostics[0].Message, "Horizontal alignment already set")
+		require.Len(t, diagnostics, 1)
+		require.Contains(t, diagnostics[0].Message, "Horizontal alignment already set")
 
 		require.Len(t, cont.Statements, 2)
 

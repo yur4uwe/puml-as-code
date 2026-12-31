@@ -19,6 +19,7 @@ var _ json.Unmarshaler = (*TokenType)(nil)
 const (
 	ILLEGAL TokenType = iota
 	EOF
+	EOL
 	NEWLINE
 	IDENTIFIER
 	STRING

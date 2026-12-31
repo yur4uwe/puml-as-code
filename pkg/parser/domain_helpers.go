@@ -9,30 +9,21 @@ import (
 	"yur4uwe/pac/pkg/tokenizer"
 )
 
-func (p *Parser) tryReadModifier() (string, error) {
-	start := []tokenizer.TokenType{tokenizer.LBRACE}
-	end := []tokenizer.TokenType{tokenizer.RBRACE}
-	toks, _, err := p.stream.ReadTokensBetween(start, end)
-	if err != nil {
-		return "", err
+func tryParseStereotype(l *stream.Line) (*ast.Stereotype, error) {
+	if !l.AssertType(tokenizer.LANGLE) || l.PeekAt(1).Type != tokenizer.LANGLE {
+		return nil, stream.ErrStartMarkerNotFound
 	}
-	return p.stream.SliceInputEnclosingTokens(toks...), nil
-}
-
-func (p *Parser) tryParseStereotype() (*ast.Stereotype, tokenizer.SourceSpan, error) {
-	if !p.stream.AssertTypeSeq(tokenizer.LANGLE, tokenizer.LANGLE) {
-		return nil, tokenizer.SourceSpan{}, stream.ErrStartMarkerNotFound
+	first := l.Emit()
+	l.Emit()
+	var toks []tokenizer.Token
+	for !l.AssertType(tokenizer.RANGLE) || l.PeekAt(1).Type != tokenizer.RANGLE {
+		if l.AssertEnd() || l.AssertType(tokenizer.LBRACE) {
+			return nil, stream.ErrUnexpectedEOF
+		}
+		toks = append(toks, l.Emit())
 	}
-
-	mark := p.mark(p.stream.PeekTokenAt(0))
-
-	start := []tokenizer.TokenType{tokenizer.LANGLE, tokenizer.LANGLE}
-	end := []tokenizer.TokenType{tokenizer.RANGLE, tokenizer.RANGLE}
-
-	toks, span, err := p.stream.ReadTokensBetween(start, end, tokenizer.LBRACE)
-	if err != nil {
-		return nil, p.span(mark), err
-	}
+	l.Emit()
+	span := tokenizer.SpanEnclosing(first, l.Emit())
 
 	stereo := &ast.Stereotype{
 		Value:    ast.MergeTokensIntoIdent(toks...),
@@ -41,7 +32,7 @@ func (p *Parser) tryParseStereotype() (*ast.Stereotype, tokenizer.SourceSpan, er
 
 	// Check for Spot Stereotype
 	if len(toks) < 3 || toks[0].Type != tokenizer.LPAREN {
-		return stereo, span, nil
+		return stereo, nil
 	}
 
 	openingParenTok := toks[0]
@@ -67,7 +58,7 @@ func (p *Parser) tryParseStereotype() (*ast.Stereotype, tokenizer.SourceSpan, er
 
 	// Must have encountered a closing ')' and at least one spot token
 	if inSpot || len(spotToks) == 0 {
-		return stereo, span, nil
+		return stereo, nil
 	}
 
 	newValue := ast.MergeTokensIntoIdent(nonSpotToks...)
@@ -79,7 +70,7 @@ func (p *Parser) tryParseStereotype() (*ast.Stereotype, tokenizer.SourceSpan, er
 	spotRuneTok := spotToks[0]
 	spotRunes := []rune(spotRuneTok.Literal)
 	if spotRuneTok.Type != tokenizer.IDENTIFIER || len(spotRunes) != 1 {
-		return stereo, span, nil
+		return stereo, nil
 	}
 
 	spotRune := spotRunes[0]
@@ -88,16 +79,16 @@ func (p *Parser) tryParseStereotype() (*ast.Stereotype, tokenizer.SourceSpan, er
 		stereo.Value = newValue
 		stereo.SpotSpan = spotSpan
 		stereo.SpotRune = spotRune
-		return stereo, span, nil
+		return stereo, nil
 	}
 
 	if spotToks[1].Type != tokenizer.COMMA {
-		return stereo, span, nil
+		return stereo, nil
 	}
 
 	color, err := parseStereotypeSpotColor(spotToks[2:])
 	if err != nil {
-		return nil, span, WrapParserError(spotToks[2], err)
+		return nil, WrapParserError(spotToks[2], err)
 	}
 
 	spotStereo := &ast.Stereotype{
@@ -108,7 +99,7 @@ func (p *Parser) tryParseStereotype() (*ast.Stereotype, tokenizer.SourceSpan, er
 		FullSpan:  span,
 	}
 
-	return spotStereo, span, nil
+	return spotStereo, nil
 }
 
 func parseStereotypeSpotColor(toks []tokenizer.Token) (*ast.ColorRef, error) {
@@ -146,50 +137,56 @@ func parseStereotypeSpotColor(toks []tokenizer.Token) (*ast.ColorRef, error) {
 	}
 }
 
-func parseLineStyle(tok tokenizer.Token) (ast.LineStyle, error) {
-	ls, err := ast.LineStyleString(tok.Literal)
-	if err != nil {
-		return ast.LinePlain, fmt.Errorf("unexpected line style: %s, expected any of: dotted, dashed, bold", tok.Literal)
-	}
-	return ls, nil
-}
-
-func (p *Parser) parseColorExpr(tok tokenizer.Token) (ast.ColorExpr, error) {
+func parseColorExpr(l *stream.Line) (ast.ColorExpr, error) {
+	tok := l.Peek()
 	if tok.Type != tokenizer.IDENTIFIER && tok.Type != tokenizer.NUMBER {
-		return nil, fmt.Errorf("unexpected token describing target color: %s(%s)", tok.Type, tok.Literal)
+		return nil, NewParserErrorf(tok, "unexpected token describing target color: %s(%s)", tok.Type, tok.Literal)
 	}
 
-	startCol := ast.FromToken(tok)
-	if !p.stream.AssertAnyType(tokenizer.SLASH, tokenizer.BACKSLASH, tokenizer.PIPE, tokenizer.DASH) {
+	startCol := ast.FromToken(l.Emit())
+	if !l.AssertAnyType(tokenizer.SLASH, tokenizer.BACKSLASH, tokenizer.PIPE, tokenizer.DASH) {
 		return startCol, nil
 	}
 
-	gradType := ast.FromTokType(p.stream.Emit().Type)
-	endTok := p.stream.PeekTokenAt(0)
+	gradType := ast.FromTokType(l.Emit().Type)
+	endTok := l.Peek()
 	if endTok.Type != tokenizer.IDENTIFIER && endTok.Type != tokenizer.NUMBER {
-		return nil, fmt.Errorf("unexpected token describing target gradient end color: %s(%s)", endTok.Type, endTok.Literal)
+		return nil, NewParserErrorf(endTok, "unexpected token describing target gradient end color: %s(%s)", endTok.Type, endTok.Literal)
 	}
 
 	return &ast.GradientColor{
 		Start:     startCol,
-		End:       ast.FromToken(p.stream.Emit()),
+		End:       ast.FromToken(l.Emit()),
 		Direction: gradType,
 	}, nil
 }
 
-func (p *Parser) tryReadGeneric() (string, tokenizer.SourceSpan, error) {
-	start := []tokenizer.TokenType{tokenizer.LANGLE}
-	end := []tokenizer.TokenType{tokenizer.RANGLE}
-	toks, span, err := p.stream.ReadTokensBetween(start, end, tokenizer.LBRACE)
-	if err != nil {
-		return "", tokenizer.SourceSpan{}, err
+func tryReadGeneric(l *stream.Line) (string, error) {
+	if !l.AssertType(tokenizer.LANGLE) || l.PeekAt(1).Type == tokenizer.LANGLE {
+		return "", stream.ErrStartMarkerNotFound
 	}
-	return p.stream.SliceInputEnclosingTokens(toks...), span, nil
+	l.Emit()
+	toks := l.ConsumeUntilType(tokenizer.RANGLE, tokenizer.LBRACE)
+	if _, ok := l.TryConsumeType(tokenizer.RANGLE); !ok {
+		return "", stream.ErrUnexpectedEOF
+	}
+	return l.SliceInputEnclosingTokens(toks...), nil
 }
 
-func (p *Parser) tryReadClassSeparator() (*ast.ClassSeparator, error) {
+func tryReadModifier(l *stream.Line) (string, error) {
+	if _, ok := l.TryConsumeType(tokenizer.LBRACE); !ok {
+		return "", stream.ErrStartMarkerNotFound
+	}
+	toks := l.ConsumeUntilType(tokenizer.RBRACE)
+	if _, ok := l.TryConsumeType(tokenizer.RBRACE); !ok {
+		return "", stream.ErrUnexpectedEOF
+	}
+	return l.SliceInputEnclosingTokens(toks...), nil
+}
+
+func tryInterpretClassSeparator(l stream.Line) *ast.ClassSeparator {
 	var sepChar rune
-	sepTok := p.stream.PeekTokenAt(0)
+	sepTok := l.Peek()
 	sepTokType := sepTok.Type
 	switch sepTokType {
 	case tokenizer.DASH:
@@ -201,99 +198,43 @@ func (p *Parser) tryReadClassSeparator() (*ast.ClassSeparator, error) {
 	case tokenizer.UNDERSCORE:
 		sepChar = '_'
 	default:
-		return nil, fmt.Errorf("unexpected class separator")
+		return nil
 	}
 
-	sep := &ast.ClassSeparator{
-		Type: sepChar,
-		BaseNode: ast.BaseNode{
-			LeadingTrivia: p.dumpTrivia(),
-		},
+	toks := l.Tokens[l.Cursor:]
+	if len(toks) < 2 {
+		return nil
 	}
 
-	lastTok := sepTok
-	// non-consuming lookahead
-	for i := 0; ; i++ {
-		lastTok = p.stream.PeekTokenAt(i)
-		if lastTok.Type != sepTokType {
-			break
-		}
-		sep.TypeCount++
+	// Only matching pairs delimit the label. Surplus markers belong to it.
+	// right is not len(toks)-1 because input slicing requires exclusive end
+	left, right := 0, len(toks)
+	for left < right && toks[left].Type == sepTokType && toks[right-1].Type == sepTokType {
+		left++
+		right--
+	}
+	if left >= right {
+		return &ast.ClassSeparator{Type: sepChar, TypeCount: len(toks)}
+	}
+	if left < 2 {
+		return nil
 	}
 
-	if sep.TypeCount < 2 {
-		return nil, stream.ErrStartMarkerNotFound
+	return &ast.ClassSeparator{
+		Type:      sepChar,
+		TypeCount: 2 * left,
+		Label:     l.SliceInputEnclosingTokens(toks[left:right]...),
 	}
-
-	for i := 0; i < sep.TypeCount; i++ {
-		p.stream.Emit() // consume the separator token
-	}
-
-	if lastTok.Type == tokenizer.NEWLINE {
-		return sep, nil
-	}
-
-	var labelToks []tokenizer.Token
-	for {
-		tok := p.stream.PeekTokenAt(0)
-		if tok.Type == tokenizer.NEWLINE || tok.Type == tokenizer.EOF {
-			break
-		}
-		if p.stream.AssertTypeSeq(sepTokType, sepTokType) {
-			break
-		}
-		labelToks = append(labelToks, p.stream.Emit())
-	}
-
-	switch p.stream.PeekTokenAt(0).Type {
-	case tokenizer.NEWLINE:
-		return nil, fmt.Errorf("unclosed class separator")
-	case tokenizer.EOF:
-		return nil, stream.ErrUnexpectedEOF
-	}
-
-	for {
-		if _, ok := p.stream.TryConsumeType(sepTokType); !ok {
-			break
-		}
-		sep.TypeCount++
-	}
-
-	if !p.stream.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF) {
-		return nil, fmt.Errorf("unexpected tokens after class separator")
-	}
-	sep.Label = p.stream.SliceInputEnclosingTokens(labelToks...)
-	sep.Type = sepChar
-	return sep, nil
 }
 
-func (p *Parser) tryReadTags() ([]string, tokenizer.SourceSpan, error) {
+func tryReadTags(l *stream.Line) ([]string, error) {
 	var tags []string
-	for p.stream.AssertType(tokenizer.DOLLAR) {
-		dollarTok := p.stream.Emit() // consume $
-		tagTok, ok := p.stream.TryConsumeType(tokenizer.IDENTIFIER)
-		if !ok {
-			return nil, dollarTok.Span, NewParserError(dollarTok, "expected identifier after '$' for tag")
+	for l.AssertType(tokenizer.DOLLAR) {
+		dollarTok := l.Emit()
+		if !l.AssertType(tokenizer.IDENTIFIER) {
+			return nil, NewParserError(dollarTok, "expected identifier after '$' for tag")
 		}
-		tags = append(tags, tagTok.Literal)
+		tags = append(tags, l.Emit().Literal)
 	}
-	return tags, tokenizer.SourceSpan{}, nil
-}
-
-type mark struct {
-	start tokenizer.Token
-}
-
-func (p *Parser) mark(tok tokenizer.Token) mark {
-	return mark{
-		start: tok,
-	}
-}
-
-func (p *Parser) span(m mark) tokenizer.SourceSpan {
-	return tokenizer.SpanEnclosing(m.start, p.stream.LastSemanticToken())
-}
-
-func (p *Parser) spanTo(m mark, endTok tokenizer.Token) tokenizer.SourceSpan {
-	return tokenizer.SpanEnclosing(m.start, endTok)
+	return tags, nil
 }

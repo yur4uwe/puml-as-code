@@ -1,18 +1,18 @@
 package parser
 
 import (
-	"fmt"
-	"strconv"
 	"strings"
 
 	"yur4uwe/pac/pkg/parser/ast"
+	"yur4uwe/pac/pkg/stream"
 	"yur4uwe/pac/pkg/tokenizer"
 	"yur4uwe/pac/pkg/tokenizer/keyword"
 )
 
-func (p *Parser) parseVisibilityCommand(tok tokenizer.Token) (*ast.VisibilityCommand, error) {
+func parseVisibilityCommand(l *stream.Line) (*ast.VisibilityCommand, error) {
 	cmd := &ast.VisibilityCommand{}
-	switch keyword.Classify(tok.Literal) {
+	blameTok := l.Emit()
+	switch keyword.Classify(blameTok.Literal) {
 	case keyword.Hide:
 		cmd.Kind = ast.VisibilityCMDHide
 	case keyword.Show:
@@ -24,357 +24,152 @@ func (p *Parser) parseVisibilityCommand(tok tokenizer.Token) (*ast.VisibilityCom
 	default:
 		panic("visibility command: unreachable")
 	}
-	cmd.Target = p.stream.ReadUntilNewline()
-	if len(cmd.Target) == 0 {
-		nextTok := p.stream.PeekTokenAt(0)
-		return nil, NewParserError(nextTok, "empty target for visibility command")
+	if l.AssertEnd() {
+		return nil, NewParserError(blameTok, "empty target for visibility command")
 	}
+	cmd.Target = l.ConsumeRemainingText()
 	return cmd, nil
 }
 
-func (p *Parser) parseDiagDirection(tok tokenizer.Token) (*ast.DirectionCommand, error) {
+func parseDiagDirection(l *stream.Line) (*ast.DirectionCommand, error) {
 	var to string
 	cmd := &ast.DirectionCommand{}
 
-	switch tok.Literal {
+	dirTok := l.Emit()
+	switch dirTok.Literal {
 	case "left":
 		to = "right"
 		cmd.Direction = ast.LeftToRightDirection
 	case "top":
 		to = "bottom"
 		cmd.Direction = ast.TopToBottomDirection
+	default:
+		return nil, NewParserError(dirTok, "unexpected direction for diagram orientation statement")
 	}
 
-	expectedSeq := [...]tokenizer.Token{
-		{
-			Type:    tokenizer.IDENTIFIER,
-			Literal: "to",
-		},
-		{
-			Type:    tokenizer.IDENTIFIER,
-			Literal: to,
-		},
-		{
-			Type:    tokenizer.IDENTIFIER,
-			Literal: "direction",
-		},
-	}
+	expectedSeq := [...]string{"to", to, "direction"}
 
 	for _, token := range expectedSeq {
-		if _, ok := p.stream.TryConsume(token); ok {
+		if _, ok := l.TryConsumeIdent(token); ok {
 			continue
 		}
 
-		nextToken := p.stream.PeekTokenAt(0)
-		return nil, NewParserError(nextToken, "Unexpected diagram direction modifier")
+		return nil, NewParserError(l.Peek(), "Unexpected diagram direction modifier")
 	}
 
-	if !p.stream.AssertType(tokenizer.NEWLINE) {
-		nextToken := p.stream.PeekTokenAt(0)
-		return nil, NewParserError(nextToken, "Unexpected tokens after direction command")
+	if !l.AssertEnd() {
+		return nil, NewParserError(l.Peek(), "Unexpected tokens after direction command")
 	}
+
 	return cmd, nil
-}
-
-func (p *Parser) extractScaleTokens() (lhs, sep, rhs, unit string, err error) {
-	return "", "", "", "", nil
 }
 
 func isDecimalInt(s string) bool {
-	return strings.ContainsAny(s, ".exob")
+	return s != "" && strings.Trim(s, "0123456789") == ""
 }
 
-func isDecimalFloat(s string) bool {
-	return strings.ContainsAny(s, "exob")
-}
-
-func (p *Parser) parseScaleTrial(startTok tokenizer.Token) (*ast.ScaleCommand, error) {
-	cmd := &ast.ScaleCommand{}
-	if _, ok := p.stream.TryConsume(tokenizer.Token{Type: tokenizer.IDENTIFIER, Literal: "max"}); ok {
-		cmd.IsMax = true
+func extractScaleTokens(l *stream.Line) (lhs, sep, rhs string, err error) {
+	first := l.Emit()
+	switch first.Type {
+	case tokenizer.DOT:
+		n := l.Emit()
+		if n.Type != tokenizer.NUMBER || !isDecimalInt(n.Literal) {
+			return "", "", "", NewParserError(n, "Expected digits after leading dot")
+		}
+		return "." + n.Literal, "", "", nil
+	case tokenizer.IDENTIFIER:
+		// The lexer can attach either or both dimensions to 'x'.
+		var ok bool
+		lhs, rhs, ok = strings.Cut(first.Literal, "x")
+		if !ok || !isDecimalInt(lhs) {
+			return "", "", "", NewParserError(first, "Expected number after scale")
+		}
+		sep = "x"
+	case tokenizer.NUMBER:
+		lhs = first.Literal
+		next := l.Peek()
+		switch next.Type {
+		case tokenizer.ASTERISK, tokenizer.SLASH:
+			sep = l.Emit().Literal
+		case tokenizer.IDENTIFIER:
+			if digits, ok := strings.CutPrefix(next.Literal, "x"); ok {
+				l.Emit()
+				sep, rhs = "x", digits
+			}
+		}
+	default:
+		return "", "", "", NewParserError(first, "Expected number after scale")
 	}
 
-	op1, sep, op2, unit, err := p.extractScaleTokens()
+	if sep != "" {
+		operand := l.Prev()
+		if rhs == "" {
+			operand = l.Emit()
+			rhs = operand.Literal
+		}
+		if !isDecimalInt(rhs) {
+			return "", "", "", NewParserError(operand, "Expected integer after separator")
+		}
+	}
+	return lhs, sep, rhs, nil
+}
+
+func parseScale(l stream.Line) (*ast.ScaleCommand, error) {
+	l.Emit() // scale
+	_, isMax := l.TryConsumeIdent("max")
+	first := l.Peek()
+	lhs, sep, rhs, err := extractScaleTokens(&l)
 	if err != nil {
 		return nil, err
 	}
-
-	// Step 2: Validate against State Machine rules
-	isOp1Int := isDecimalInt(op1)
-	isOp1Dec := isDecimalFloat(op1)
-
-	if !isOp1Int && !isOp1Dec {
-		return nil, NewParserError(startTok, "Expected number after scale")
+	var unit string
+	if tok := l.Peek(); tok.Type == tokenizer.IDENTIFIER && (tok.Literal == "width" || tok.Literal == "height") {
+		unit = l.Emit().Literal
+	}
+	if !l.AssertEnd() {
+		return nil, NewParserError(l.Peek(), "Unexpected tokens after scale command")
 	}
 
-	// Max constraints
-	if cmd.IsMax {
-		if isOp1Dec {
-			return nil, NewParserError(startTok, "Cannot use decimals with 'max'")
-		}
-		if sep == "/" {
-			return nil, NewParserError(startTok, "Cannot use fractions with 'max'")
-		}
-		if sep == "" && unit == "" {
-			return nil, NewParserError(startTok, "Cannot use numbers with 'max' without a unit or box")
-		}
+	whole, fraction, decimal := strings.Cut(lhs, ".")
+	switch {
+	case whole != "" && !isDecimalInt(whole), fraction != "" && !isDecimalInt(fraction):
+		return nil, NewParserError(first, "Expected decimal number after scale")
+	case isMax && decimal:
+		return nil, NewParserError(first, "Cannot use decimals with 'max'")
+	case isMax && sep == "/":
+		return nil, NewParserError(first, "Cannot use fractions with 'max'")
+	case isMax && sep == "" && unit == "":
+		return nil, NewParserError(first, "Expected a unit or box with 'max'")
+	case decimal && sep != "":
+		return nil, NewParserError(first, "Expected integer before separator")
+	case unit != "" && (sep != "" || whole == ""):
+		return nil, NewParserError(l.Prev(), "Unexpected unit after scale factor")
 	}
 
-	// Decimal constraints
-	if isOp1Dec && sep != "" {
-		return nil, NewParserError(startTok, "Cannot use decimals with separators ('*', 'x', '/')")
+	// Only non-integral standalone factors like 1.50 are split in the AST.
+	if unit == "" && whole != "" && strings.Trim(fraction, "0") != "" {
+		lhs, sep, rhs = whole, ".", fraction
 	}
-
-	// Binary separator constraints (*, x, /)
-	if sep != "" {
-		if unit != "" {
-			return nil, NewParserError(startTok, "Cannot specify unit with a box or fraction")
-		}
-		if !isDecimalInt(op2) {
-			return nil, NewParserError(startTok, "Expected integer after separator")
-		}
-	}
-
-	// Step 3: Populate AST
-	if sep == "." { // e.g. "1.5" factor
-		parts := strings.Split(op1, ".")
-		cmd.Lhs, cmd.Sep, cmd.Rhs = parts[0], ".", parts[1]
-	} else {
-		cmd.Lhs, cmd.Sep, cmd.Rhs, cmd.Unit = op1, sep, op2, unit
-	}
-
-	return cmd, nil
+	return &ast.ScaleCommand{IsMax: isMax, Lhs: lhs, Sep: sep, Rhs: rhs, Unit: unit}, nil
 }
 
-func (p *Parser) parseScale() (*ast.ScaleCommand, error) {
-	cmd := &ast.ScaleCommand{}
-	if _, ok := p.stream.TryConsume(tokenizer.Token{Type: tokenizer.IDENTIFIER, Literal: "max"}); ok {
-		cmd.IsMax = true
+func parseSetCommand(l stream.Line) (*ast.SetCommand, error) {
+	if _, ok := l.TryConsumeIdent("set"); !ok {
+		return nil, NewParserError(l.Peek(), "expected 'set' identifier")
 	}
-
-	divideSingleTok := func(lit, sep string) error {
-		if !strings.Contains(lit, sep) {
-			return fmt.Errorf("expected number after scale")
-		}
-		parts := strings.Split(lit, sep)
-		if len(parts) != 2 {
-			return fmt.Errorf("expected two parts after '%s'", sep)
-		}
-		_, errW := strconv.Atoi(parts[0])
-		_, errH := strconv.Atoi(parts[1])
-		if errW != nil || errH != nil {
-			return fmt.Errorf("expected width and height to be integers")
-		}
-		cmd.Lhs = parts[0]
-		cmd.Rhs = parts[1]
-		cmd.Sep = sep
-		return nil
+	keyTok, ok := l.TryConsumeType(tokenizer.IDENTIFIER)
+	if !ok {
+		return nil, NewParserError(l.Peek(), "expected identifier after set")
 	}
-	var isInt, isFloat bool
-
-	tok := p.stream.Emit()
-	switch tok.Type {
-	case tokenizer.NUMBER:
-		if strings.ContainsAny(tok.Literal, "exob") {
-			return nil, NewParserError(tok, "Cannot use non-decimal or scientific integer for scale")
-		}
-	case tokenizer.DOT:
-		// .5 case
-		numTok, ok := p.stream.TryConsumeType(tokenizer.NUMBER)
-		if !ok {
-			return nil, NewParserError(numTok, "Expected number after scale leading dot")
-		}
-		if strings.ContainsAny(numTok.Literal, ".exob") {
-			return nil, NewParserError(numTok, "Cannot use non-decimal integer for shorthand float")
-		}
-		cmd.Lhs = "." + numTok.Literal
-		if !p.stream.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF) {
-			return nil, NewParserError(p.stream.PeekTokenAt(0), "Expected scale to end after fractional scale")
-		}
-		if cmd.IsMax {
-			return nil, NewParserError(tok, "Cannot use fractions with 'max'")
-		}
-		return cmd, nil
-	case tokenizer.IDENTIFIER:
-		// Try to handle 200x300 which is tokenized as an IDENTIFIER
-		if strings.Contains(tok.Literal, "x") && !strings.HasSuffix(tok.Literal, "x") && !strings.HasPrefix(tok.Literal, "x") {
-			if err := divideSingleTok(tok.Literal, "x"); err != nil {
-				return nil, WrapParserError(tok, err)
-			}
-			return cmd, nil
-		}
-
-		if before, ok := strings.CutSuffix(tok.Literal, "x"); ok {
-			widthStr := before
-			if widthStr == "" || strings.ContainsAny(widthStr, ".exob") {
-				return nil, NewParserError(tok, "Cannot use non-decimal integer for width of a box")
-			}
-			if _, err := strconv.Atoi(widthStr); err != nil {
-				return nil, NewParserError(tok, "Expected width in a box to be an integer")
-			}
-
-			heightTok, ok := p.stream.TryConsumeType(tokenizer.NUMBER)
-			if !ok {
-				return nil, NewParserError(p.stream.PeekTokenAt(0), "Expected height after 'x' in a box")
-			}
-			if strings.ContainsAny(heightTok.Literal, ".exob") {
-				return nil, NewParserError(heightTok, "Cannot use non-decimal integer for height of a box")
-			}
-			if _, err := strconv.Atoi(heightTok.Literal); err != nil {
-				return nil, NewParserError(heightTok, "Invalid height for the box")
-			}
-
-			cmd.Lhs = widthStr
-			cmd.Sep = "x"
-			cmd.Rhs = heightTok.Literal
-			return cmd, nil
-		}
-
-		return nil, NewParserError(tok, "Expected number after scale")
-	default:
-		return nil, NewParserError(p.stream.PeekTokenAt(0), "Expected number after scale")
-	}
-
-	valueLit := tok.Literal
-	valueTok := tok
-	if valueFloat, err := strconv.ParseFloat(valueLit, 64); err == nil {
-		isFloat = true
-		i := int(valueFloat)
-		if float64(i) == valueFloat {
-			isInt = true
-		}
-	}
-
-	setBox := func(sep string) error {
-		if !isInt {
-			return NewParserError(tok, "Expected width in a box to be an integer")
-		}
-		if strings.ContainsAny(valueLit, ".exob") {
-			return NewParserError(valueTok, "Cannot use non-decimal integer for width of a box")
-		}
-		cmd.Lhs = valueLit
-		cmd.Sep = sep
-		heightTok, ok := p.stream.TryConsumeType(tokenizer.NUMBER)
-		if !ok {
-			return NewParserErrorf(p.stream.PeekTokenAt(0), "Expected height after '%s' in a box", sep)
-		}
-		if strings.ContainsAny(heightTok.Literal, ".exob") {
-			return NewParserError(heightTok, "Cannot use non-decimal integer for height of box")
-		}
-		if _, err := strconv.Atoi(heightTok.Literal); err != nil {
-			return NewParserError(heightTok, "Invalid height for the box")
-		}
-		cmd.Rhs = heightTok.Literal
-		return nil
-	}
-
-	tok = p.stream.Emit()
-	switch tok.Type {
-	case tokenizer.IDENTIFIER:
-		switch tok.Literal {
-		case "width":
-			if strings.ContainsAny(valueLit, "exob") {
-				return nil, NewParserError(valueTok, "Cannot use non-decimal or scientific integer for width of a box")
-			}
-			cmd.Lhs = valueLit
-			cmd.Unit = tok.Literal
-		case "height":
-			if strings.ContainsAny(valueLit, "exob") {
-				return nil, NewParserError(valueTok, "Cannot use non-decimal or scientific integer for height of a box")
-			}
-			cmd.Lhs = valueLit
-			cmd.Unit = tok.Literal
-		case "x":
-			if err := setBox("x"); err != nil {
-				return nil, err
-			}
-		default:
-			after, ok := strings.CutPrefix(tok.Literal, "x")
-			if !ok {
-				return nil, NewParserErrorf(tok, "Unexpected identifier: %s", tok.Literal)
-			}
-			heightStr := after
-			if heightStr == "" || strings.ContainsAny(heightStr, ".exob") {
-				return nil, NewParserError(tok, "Cannot use non-decimal integer for height of a box")
-			}
-			if _, err := strconv.Atoi(heightStr); err != nil {
-				return nil, NewParserError(tok, "Invalid height for the box")
-			}
-			if !isInt || strings.ContainsAny(valueLit, ".exob") {
-				return nil, NewParserError(valueTok, "Expected width in a box to be an integer")
-			}
-
-			cmd.Lhs = valueLit
-			cmd.Sep = "x"
-			cmd.Rhs = heightStr
-		}
-	case tokenizer.ASTERISK:
-		if err := setBox("*"); err != nil {
-			return nil, err
-		}
-	case tokenizer.SLASH:
-		if err := setBox("/"); err != nil {
-			return nil, err
-		}
-	case tokenizer.NEWLINE, tokenizer.EOF:
-		// EOF handling is a special case for a test case
-		// valueLit is either a bare integer or a float
-		if !isFloat {
-			return nil, NewParserError(tok, "Expected number after scale")
-		}
-
-		if cmd.IsMax {
-			return nil, NewParserError(tok, "Cannot use numbers with 'max' without a unit (width/height) or a box")
-		}
-
-		if isFloat && !isInt {
-			if err := divideSingleTok(valueLit, "."); err != nil {
-				return nil, WrapParserError(tok, err)
-			}
-		} else {
-			cmd.Lhs = valueLit
-		}
-		return cmd, nil
-	default:
-		return nil, NewParserErrorf(tok, "Unexpected token: %s(%s)", tok.Type.String(), tok.Literal)
-	}
-
-	if !p.stream.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF) {
-		return nil, NewParserError(p.stream.PeekTokenAt(0), "Unexpected tokens after scale command")
-	}
-	return cmd, nil
-}
-
-func (p *Parser) parseSetCommand() (*ast.SetCommand, error) {
-	keyTok := p.stream.Emit()
-	if keyTok.Type != tokenizer.IDENTIFIER {
-		return nil, NewParserError(keyTok, "expected identifier after set")
-	}
-	if keyTok.Literal != "separator" {
-		return nil, NewParserError(keyTok, "unsupported set property: "+keyTok.Literal)
-	}
-
-	toks := p.stream.ConsumeUntilType(tokenizer.NEWLINE)
-	if len(toks) == 0 {
+	if l.AssertEnd() {
 		return nil, NewParserError(keyTok, "empty value for set command")
 	}
 
-	var sb strings.Builder
-	for _, t := range toks {
-		sb.WriteString(t.Literal)
-	}
-	directiveVal := sb.String()
-	if keyTok.Literal == "separator" {
-		if directiveVal == "none" {
-			p.stream.PackageSeparator = ""
-		} else {
-			p.stream.PackageSeparator = directiveVal
-		}
-	}
+	dirVal := l.ConsumeRemainingText()
 
 	return &ast.SetCommand{
 		Key:   keyTok.Literal,
-		Value: directiveVal,
+		Value: dirVal,
 	}, nil
 }
 
@@ -393,71 +188,86 @@ func parseLayoutAlignmentToken(tok tokenizer.Token, blockKind ast.TextBlockKind)
 	}
 }
 
-func (p *Parser) parseLayoutStatement(kwTok tokenizer.Token, prefixAlignment *tokenizer.Token) (*ast.TextBlock, error) {
-	blockKind := mapKwTokToTextBlockKind(keyword.Classify(kwTok.Literal))
-
-	block := &ast.TextBlock{
-		Kind: blockKind,
+func parseLayoutStatement(feed LineFeed) (*ast.TextBlock, error) {
+	l := feed.EmitLine()
+	first := l.Emit()
+	kwTok := first
+	hasAlignment := keyword.Classify(first.Literal) == keyword.Direction
+	if hasAlignment {
+		switch keyword.Classify(l.Peek().Literal) {
+		case keyword.Header, keyword.Footer, keyword.Legend, keyword.Title, keyword.Caption:
+			kwTok = l.Emit()
+		default:
+			return nil, NewParserError(first, "Unexpected token after direction")
+		}
 	}
-
-	// Process prefix alignment if provided (e.g. "left header", "center footer")
-	if prefixAlignment != nil && blockKind != ast.BlockTitle {
-		h, v, isAlign := parseLayoutAlignmentToken(*prefixAlignment, blockKind)
-		if !isAlign {
-			if len(v) > 0 {
-				return nil, NewParserError(*prefixAlignment, "Vertical alignment only supported for legend")
+	kind := mapKwTokToTextBlockKind(keyword.Classify(kwTok.Literal))
+	block := &ast.TextBlock{Kind: kind}
+	if hasAlignment {
+		if kind == ast.BlockTitle || kind == ast.BlockCaption {
+			return nil, NewParserError(first, "title and caption alignment are not supported")
+		}
+		h, v, ok := parseLayoutAlignmentToken(first, kind)
+		if !ok {
+			if v != "" {
+				return nil, NewParserError(first, "Vertical alignment only supported for legend")
 			}
-			return nil, NewParserError(*prefixAlignment, "Invalid alignment")
+			return nil, NewParserError(first, "Invalid alignment")
 		}
 		block.HorizontalAlignment = h
 		block.VerticalAlignment = v
-	} else if prefixAlignment != nil && blockKind == ast.BlockTitle {
-		return nil, NewParserError(*prefixAlignment, "Title alignment not supported")
 	}
 
-	// Consume any trailing alignment modifiers on the opener line (e.g. "legend top left", "header center")
-	for !p.stream.AssertAnyType(tokenizer.NEWLINE, tokenizer.EOF) {
-		peekTok := p.stream.PeekTokenAt(0)
-		h, v, isAlign := parseLayoutAlignmentToken(peekTok, blockKind)
-		if !isAlign {
+	for kind != ast.BlockTitle && kind != ast.BlockCaption && !l.AssertEnd() {
+		tok := l.Peek()
+		h, v, ok := parseLayoutAlignmentToken(tok, kind)
+		if !ok {
 			break
-		}
-		if blockKind == ast.BlockTitle {
-			break // For title, any tokens on the same line are title text
 		}
 		if h != "" {
 			if block.HorizontalAlignment != "" {
-				return nil, NewParserError(peekTok, "Horizontal alignment already set")
+				return nil, NewParserError(tok, "Horizontal alignment already set")
 			}
 			block.HorizontalAlignment = h
-			p.stream.Emit()
-		} else if v != "" {
+		} else {
 			if block.VerticalAlignment != "" {
-				return nil, NewParserError(peekTok, "Vertical alignment already set")
+				return nil, NewParserError(tok, "Vertical alignment already set")
 			}
 			block.VerticalAlignment = v
-			p.stream.Emit()
 		}
+		l.Emit()
+	}
+	if !l.AssertEnd() {
+		block.Text = l.ConsumeRemainingText()
+		return block, nil
 	}
 
-	lineContentToks := p.stream.ConsumeUntilType(tokenizer.NEWLINE)
-
-	var body string
-	if len(lineContentToks) == 0 {
-		// --- MULTI-LINE BLOCK FORM ---
-		var err error
-		body, err = p.stream.ConsumeTextBlock("end", kwTok.Literal)
-		if err != nil {
-			return nil, WrapParserError(kwTok, ast.NewUnclosedBlockError(kwTok.Literal, "end "+kwTok.Literal))
-		}
-	} else {
-		// --- SINGLE-LINE INLINE FORM ---
-		body = p.stream.SliceInputEnclosingTokens(lineContentToks...)
+	body, err := parseTextBlockBody(feed, kwTok, l.Span.End.Offset)
+	if err != nil {
+		return nil, err
 	}
-
 	block.Text = body
-	if blockKind == ast.BlockTitle {
-		p.ast.Title = block.Text
-	}
 	return block, nil
+}
+
+func parseTextBlockBody(feed LineFeed, kwTok tokenizer.Token, start uint) (string, error) {
+	closer := "end " + kwTok.Literal
+	end := start
+	for {
+		line := feed.PeekLine()
+		if line.IsEOF() {
+			return "", WrapParserError(kwTok, ast.NewUnclosedBlockError(kwTok.Literal, closer))
+		}
+		if len(line.Tokens) == 2 && isEndMarker(&line) {
+			marker := "@" + line.Tokens[1].Literal
+			err := ast.NewUnclosedBlockError(kwTok.Literal, closer)
+			return "", NewParserErrorf(kwTok, "%w before %s; a standalone %s ends the diagram", err, marker, marker)
+		}
+		feed.EmitLine()
+		if tokenizer.MatchTokenLine(line.Tokens, closer) {
+			body := feed.SliceInput(start, end)
+			return strings.TrimSuffix(strings.TrimSuffix(body, "\n"), "\r"), nil
+		}
+		end = line.Span.End.Offset
+	}
 }

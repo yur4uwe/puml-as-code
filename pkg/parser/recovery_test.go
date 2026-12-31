@@ -11,6 +11,16 @@ import (
 )
 
 func TestRecovery(t *testing.T) {
+	t.Run("qualified target without a continuation reports the end of its line", func(t *testing.T) {
+		input := "@startuml\nclass A\npkg.Foo\n@enduml"
+		p := NewParser(dialect.NewGoDialect())
+		diag, err := p.Parse(input)
+
+		require.Error(t, err)
+		require.Len(t, diag.Diagnostics, 1)
+		require.EqualError(t, diag.Diagnostics[0].Err, "parser: expected relationship arrow or ':' after qualified target at 2:7")
+	})
+
 	t.Run("diagram level recovers past bad statement and parses subsequent statements", func(t *testing.T) {
 		input := `@startuml
 class ValidA
@@ -205,4 +215,47 @@ skinparam class {
 		require.True(t, ok)
 		require.False(t, endBound.IsStart)
 	})
+}
+
+func TestContainerTrailingTokens(t *testing.T) {
+	for _, stmt := range []string{
+		"class A class B",
+		"class A {\n} class B",
+		"package A junk",
+		"package A {\n} junk",
+		"skinparam {\n} junk",
+	} {
+		t.Run(stmt, func(t *testing.T) {
+			input := "@startuml\npackage P {\n" + stmt + "\nclass C\n}\n@enduml"
+			diag, err := NewParser(dialect.NewGoDialect()).Parse(input)
+			require.ErrorContains(t, err, "unexpected trailing tokens")
+			require.Len(t, diag.Diagnostics, 1)
+			children := diag.Statements[1].(*ast.Container).Statements
+			require.Len(t, children, 2)
+			bad := children[0].(*ast.BadStatement)
+			require.Equal(t, stmt, input[bad.Span().Start.Offset:bad.Span().End.Offset])
+			require.Equal(t, "C", children[1].(*ast.Entity).Identifier.EntityName())
+		})
+	}
+}
+
+func TestSkinparamStatementBoundaries(t *testing.T) {
+	for _, stmt := range []string{
+		"skinparam",
+		"skinparam Color red; junk",
+		"skinparam { !include a.puml; header { Color blue } !include b.puml }",
+		"skinparam class { Color blue }",
+		"skinparam {} junk",
+	} {
+		t.Run(stmt, func(t *testing.T) {
+			input := "@startuml\n" + stmt + "\nclass C\n@enduml"
+			diag, err := NewParser(dialect.NewGoDialect()).Parse(input)
+			require.Error(t, err)
+			require.Len(t, diag.Diagnostics, 1)
+			require.Len(t, diag.Statements, 4)
+			bad := diag.Statements[1].(*ast.BadStatement)
+			require.Equal(t, stmt, input[bad.Span().Start.Offset:bad.Span().End.Offset])
+			require.Equal(t, "C", diag.Statements[2].(*ast.Entity).Identifier.EntityName())
+		})
+	}
 }

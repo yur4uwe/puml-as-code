@@ -30,6 +30,8 @@ func (bn *BaseNode) GetLeadingTrivia() []Comment  { return bn.LeadingTrivia }
 func (bn *BaseNode) GetTrailingTrivia() []Comment { return bn.TrailingTrivia }
 func (bn *BaseNode) Span() tokenizer.SourceSpan   { return bn.NodeSpan }
 
+// SetMetadata replaces the span and appends trivia on each side. Passing nil
+// preserves comments already attached while parsing a block opener.
 func (bn *BaseNode) SetMetadata(span tokenizer.SourceSpan, leading, trailing []Comment) {
 	bn.NodeSpan = span
 	if len(leading) > 0 {

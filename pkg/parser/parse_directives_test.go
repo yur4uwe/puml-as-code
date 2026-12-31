@@ -7,7 +7,6 @@ import (
 	"yur4uwe/pac/pkg/parser/ast"
 	"yur4uwe/pac/pkg/parser/dialect"
 	"yur4uwe/pac/pkg/stream"
-	"yur4uwe/pac/pkg/tokenizer"
 
 	"github.com/stretchr/testify/require"
 )
@@ -72,16 +71,11 @@ func TestParseIncludeDirectives(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := Parser{
-				stream:  stream.NewTokenStream(tt.input),
-				Dialect: dialect.NewGoDialect(),
-				ast:     &ast.Diagram{},
-			}
-			p.stream.Emit() // consume '!'
-			dirTok := p.stream.Emit()
-			got, _ := p.parseIncludeDirective(dirTok)
+			l := stream.NewTokenStream(tt.input).EmitLine()
+			l.Emit()
+			got, err := parseIncludeDirective(&l)
 
-			require.False(t, p.ast.HasErrors())
+			require.NoError(t, err)
 			require.NotNil(t, got)
 			require.Equal(t, tt.want.Kind, got.Kind)
 			require.Equal(t, tt.want.Path, got.Path)
@@ -92,6 +86,29 @@ func TestParseIncludeDirectives(t *testing.T) {
 }
 
 func TestParseDirectiveRecovery(t *testing.T) {
+	t.Run("include tag rejects trailing tokens", func(t *testing.T) {
+		p := NewParser(dialect.NewGoDialect())
+		diag, err := p.Parse("@startuml\n!include file.puml!tag junk\nclass Next\n@enduml")
+		require.ErrorContains(t, err, "Unexpected tokens after include tag")
+		require.Len(t, diag.Diagnostics, 1)
+		require.Len(t, diag.Statements, 4)
+		require.IsType(t, &ast.BadStatement{}, diag.Statements[1])
+		require.Equal(t, "Next", diag.Statements[2].(*ast.Entity).Identifier.EntityName())
+	})
+
+	t.Run("unsupported directive preserves the next declaration", func(t *testing.T) {
+		p := NewParser(dialect.NewGoDialect())
+		diag, err := p.Parse("@startuml\n!bogus\nclass Next\n@enduml")
+
+		require.Error(t, err)
+		require.Len(t, diag.Diagnostics, 1)
+		require.Len(t, diag.Statements, 4)
+		require.IsType(t, &ast.BadStatement{}, diag.Statements[1])
+		next, ok := diag.Statements[2].(*ast.Entity)
+		require.True(t, ok)
+		require.Equal(t, "Next", next.Identifier.EntityName())
+	})
+
 	t.Run("bare exclamation mark records diagnostic and preserves surrounding statements", func(t *testing.T) {
 		input := "!\nclass User"
 		p := Parser{
@@ -99,16 +116,12 @@ func TestParseDirectiveRecovery(t *testing.T) {
 			Dialect: dialect.NewGoDialect(),
 			ast:     &ast.Diagram{},
 		}
-		exclTok := p.stream.Emit()
-		got, err := p.parseDirective(exclTok)
+		got, err := p.parseDiagramStatement()
 
 		require.Error(t, err)
 		require.Nil(t, got)
 
-		p.syncToLineEnd()
-		p.stream.TryConsumeType(tokenizer.NEWLINE)
-		userTok := p.stream.Emit()
-		userEnt, err := p.parseEntity(userTok)
+		userEnt, err := parseEntity(p.stream, p.separator, p.Dialect, &p.ast.Diagnostics)
 		require.NoError(t, err)
 		require.NotNil(t, userEnt)
 		require.Equal(t, "User", userEnt.Identifier.EntityName())
@@ -121,16 +134,12 @@ func TestParseDirectiveRecovery(t *testing.T) {
 			Dialect: dialect.NewGoDialect(),
 			ast:     &ast.Diagram{},
 		}
-		exclTok := p.stream.Emit()
-		got, err := p.parseDirective(exclTok)
+		got, err := p.parseDiagramStatement()
 
 		require.Error(t, err)
 		require.Nil(t, got)
 
-		p.syncToLineEnd()
-		p.stream.TryConsumeType(tokenizer.NEWLINE)
-		orderTok := p.stream.Emit()
-		orderEnt, err := p.parseEntity(orderTok)
+		orderEnt, err := parseEntity(p.stream, p.separator, p.Dialect, &p.ast.Diagnostics)
 		require.NoError(t, err)
 		require.NotNil(t, orderEnt)
 		require.Equal(t, "Order", orderEnt.Identifier.EntityName())
